@@ -22,8 +22,12 @@ jobs:
           cp temp_web/index.html app/src/main/assets/web/
           cp -r temp_web/css app/src/main/assets/web/
           cp -r temp_web/js app/src/main/assets/web/
+          cp temp_web/sw.js app/src/main/assets/web/ || true
+          cp -r temp_web/fonts app/src/main/assets/web/ || true
           mkdir -p app/src/main/assets/web/themes
           cp temp_web/themes/themes.json app/src/main/assets/web/themes/ || true
+          cp -r temp_web/themes/thumbs app/src/main/assets/web/themes/ || true
+          # Ambient sounds are served from res/raw by FocusWebServer (no duplicate copy)
           rm -rf temp_web
       - name: Set up Java
         uses: actions/setup-java@v4

@@ -60,6 +60,27 @@ public class FocusWebServer extends NanoWSD {
             return newFixedLengthResponse(Response.Status.FORBIDDEN, "text/plain", "Forbidden");
         }
 
+        // Ambient sounds are served straight from res/raw (same files the app uses),
+        // so they are not duplicated inside the APK: /sounds/rain.mp3 -> R.raw.rain
+        if (uri.startsWith("sounds/") && uri.endsWith(".mp3")) {
+            String name = uri.substring("sounds/".length(), uri.length() - 4);
+            if (name.matches("[a-z0-9_]+")) {
+                int resId = context.getResources().getIdentifier(name, "raw", context.getPackageName());
+                if (resId != 0) {
+                    try {
+                        InputStream is = context.getResources().openRawResource(resId);
+                        Response res = newChunkedResponse(Response.Status.OK, "audio/mpeg", is);
+                        res.addHeader("Cache-Control", "public, max-age=604800");
+                        res.addHeader("Access-Control-Allow-Origin", "*");
+                        return res;
+                    } catch (Exception e) {
+                        Log.w(TAG, "Sound not readable: " + name, e);
+                    }
+                }
+            }
+            return newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "Not Found: " + uri);
+        }
+
         try {
             AssetManager am = context.getAssets();
             InputStream is = am.open("web/" + uri);
