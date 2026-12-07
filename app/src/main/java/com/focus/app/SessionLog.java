@@ -1,0 +1,125 @@
+package com.focus.app;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.HashSet;
+import java.util.Set;
+
+/**
+ * Permanent history of finished study sessions and breaks.
+ * Shared by the phone app and the Focus web page (the tablet uploads the
+ * sessions it ran on its own, the phone sends the full history back).
+ *
+ * Each entry: {id, type: focus|short_break|long_break|free, seconds, end (ms), src: app|web}
+ */
+public final class SessionLog {
+    private static final String PREFS = "focus_history";
+    private static final String KEY = "sessions";
+    private static final int MAX_ENTRIES = 5000;
+
+    public interface Listener { void onSessionsAdded(JSONArray added); }
+    private static volatile Listener listener;
+
+    private SessionLog() {}
+
+    public static void setListener(Listener l) { listener = l; }
+
+    private static SharedPreferences prefs(Context c) {
+        return c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    public static synchronized JSONArray all(Context c) {
+        try {
+            return new JSONArray(prefs(c).getString(KEY, "[]"));
+        } catch (Exception e) {
+            return new JSONArray();
+        }
+    }
+
+    /** Phase index used by the app: 0 study, 1 short break, 2 long break. */
+    public static void recordPhase(Context c, int phase, long seconds) {
+        String type = phase == 0 ? "focus" : (phase == 1 ? "short_break" : "long_break");
+        record(c, type, seconds);
+    }
+
+    public static void record(Context c, String type, long seconds) {
+        if (seconds < 60) return; // ignore anything shorter than a minute
+        try {
+            long now = System.currentTimeMillis();
+            JSONObject e = new JSONObject();
+            e.put("id", "a-" + now + "-" + (int) (Math.random() * 100000));
+            e.put("type", type);
+            e.put("seconds", seconds);
+            e.put("end", now);
+            e.put("src", "app");
+            JSONArray one = new JSONArray();
+            one.put(e);
+            merge(c, one);
+        } catch (Exception ignored) {}
+    }
+
+    /** Saves the free-focus time on the clock (if any) before it gets cleared. */
+    public static void recordFreeIfAny(Context c, SharedPreferences timerPrefs) {
+        if (timerPrefs == null) return;
+        if (!"free".equals(timerPrefs.getString("timer_mode", "pomodoro"))) return;
+        long now = System.currentTimeMillis();
+        boolean running = timerPrefs.getBoolean("running", false);
+        long elapsed = running
+                ? Math.max(0, now - timerPrefs.getLong("free_start_at", now))
+                : timerPrefs.getLong("free_elapsed_ms", 0L);
+        record(c, "free", elapsed / 1000);
+    }
+
+    /** Adds entries that are not stored yet (matched by id). Returns the new ones. */
+    public static JSONArray merge(Context c, JSONArray incoming) {
+        JSONArray added = new JSONArray();
+        synchronized (SessionLog.class) {
+            try {
+                JSONArray current = all(c);
+                Set<String> ids = new HashSet<>();
+                for (int i = 0; i < current.length(); i++) {
+                    JSONObject o = current.optJSONObject(i);
+                    if (o != null) ids.add(o.optString("id"));
+                }
+                for (int i = 0; i < incoming.length(); i++) {
+                    JSONObject o = incoming.optJSONObject(i);
+                    if (o == null) continue;
+                    String id = o.optString("id", "");
+                    String type = o.optString("type", "");
+                    long secs = o.optLong("seconds", 0);
+                    long end = o.optLong("end", 0);
+                    if (id.isEmpty() || ids.contains(id) || secs <= 0 || end <= 0) continue;
+                    if (!type.equals("focus") && !type.equals("free")
+                            && !type.equals("short_break") && !type.equals("long_break")) continue;
+                    JSONObject clean = new JSONObject();
+                    clean.put("id", id);
+                    clean.put("type", type);
+                    clean.put("seconds", secs);
+                    clean.put("end", end);
+                    clean.put("src", o.optString("src", "web"));
+                    current.put(clean);
+                    added.put(clean);
+                    ids.add(id);
+                }
+                if (added.length() == 0) return added;
+                if (current.length() > MAX_ENTRIES) {
+                    JSONArray trimmed = new JSONArray();
+                    for (int i = current.length() - MAX_ENTRIES; i < current.length(); i++) trimmed.put(current.get(i));
+                    current = trimmed;
+                }
+                prefs(c).edit().putString(KEY, current.toString()).apply();
+            } catch (Exception ignored) {
+                return added;
+            }
+        }
+        Listener l = listener;
+        if (l != null && added.length() > 0) {
+            try { l.onSessionsAdded(added); } catch (Exception ignored) {}
+        }
+        return added;
+    }
+}

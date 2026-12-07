@@ -6,6 +6,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.IOException;
@@ -13,6 +14,8 @@ import java.io.InputStream;
 import java.util.Collections;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import fi.iki.elonen.NanoHTTPD;
 import fi.iki.elonen.NanoWSD;
@@ -34,6 +37,7 @@ public class FocusWebServer extends NanoWSD {
     private final Context context;
     private final ActionListener listener;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final ExecutorService sendExecutor = Executors.newSingleThreadExecutor();
     private final Set<FocusSocket> activeSockets = Collections.newSetFromMap(new ConcurrentHashMap<>());
 
     public FocusWebServer(Context context, ActionListener listener) {
@@ -131,6 +135,47 @@ public class FocusWebServer extends NanoWSD {
                 sendStateToSocket(socket, state);
             }
         }
+        sendHistory(socket);
+    }
+
+    /** Full session history (phone + tablet) for the Overview page. */
+    private void sendHistory(FocusSocket socket) {
+        sendExecutor.execute(() -> {
+            try {
+                JSONObject payload = new JSONObject();
+                payload.put("sessions", SessionLog.all(context));
+                JSONObject msg = new JSONObject();
+                msg.put("type", "HISTORY");
+                msg.put("payload", payload);
+                msg.put("timestamp", System.currentTimeMillis());
+                if (socket.isOpen()) socket.send(msg.toString());
+            } catch (Exception e) {
+                Log.w(TAG, "Error sending history", e);
+            }
+        });
+    }
+
+    /** Pushes newly finished sessions to every open page. */
+    public void broadcastSessions(JSONArray added) {
+        if (added == null || added.length() == 0) return;
+        sendExecutor.execute(() -> {
+            try {
+                JSONObject payload = new JSONObject();
+                payload.put("sessions", added);
+                JSONObject msg = new JSONObject();
+                msg.put("type", "SESSIONS_ADDED");
+                msg.put("payload", payload);
+                msg.put("timestamp", System.currentTimeMillis());
+                String str = msg.toString();
+                for (FocusSocket s : activeSockets) {
+                    if (s.isOpen()) {
+                        try { s.send(str); } catch (Exception ignored) {}
+                    }
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "Error broadcasting sessions", e);
+            }
+        });
     }
 
     void removeSocket(FocusSocket socket) {
@@ -186,6 +231,17 @@ public class FocusWebServer extends NanoWSD {
             JSONObject msg = new JSONObject(jsonStr);
             String type = msg.optString("type", "");
             JSONObject payload = msg.optJSONObject("payload");
+
+            // Session history is handled here (no timer change, no main thread needed)
+            if ("REQUEST_HISTORY".equals(type)) {
+                for (FocusSocket s : activeSockets) sendHistory(s);
+                return;
+            }
+            if ("UPLOAD_SESSIONS".equals(type)) {
+                JSONArray list = payload != null ? payload.optJSONArray("sessions") : null;
+                if (list != null) SessionLog.merge(context, list); // listener broadcasts SESSIONS_ADDED
+                return;
+            }
 
             mainHandler.post(() -> {
                 if (listener == null) return;

@@ -684,6 +684,10 @@ public class SettingsActivity extends Activity {
         String currentMode = prefs != null ? prefs.getString("timer_mode", "pomodoro") : "pomodoro";
 
         LinearLayout pomodoroOpt = buildModeOption("بومودورو", R.drawable.ic_pomodoro, "pomodoro", currentMode.equals("pomodoro"), () -> {
+            if (prefs != null && "free".equals(prefs.getString("timer_mode", "pomodoro"))) {
+                SessionLog.recordFreeIfAny(this, prefs);
+                prefs.edit().putBoolean("running", false).putLong("free_elapsed_ms", 0L).putLong("free_start_at", 0L).apply();
+            }
             if (prefs != null) prefs.edit().putString("timer_mode", "pomodoro").apply();
             renderModeOptions(container);
         });

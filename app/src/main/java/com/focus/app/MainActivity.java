@@ -783,6 +783,7 @@ public class MainActivity extends Activity {
     }
 
     private void performTimerReset() {
+        SessionLog.recordFreeIfAny(this, prefs);
         stopCurrent();
         try {
             TimerService.stopAlarmNow(this);

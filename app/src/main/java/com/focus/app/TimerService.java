@@ -280,6 +280,7 @@ public class TimerService extends Service {
             advance = prefs.getBoolean("auto_long", true);
         }
         stopAmbientPlayback();
+        SessionLog.recordPhase(this, phase, sessionDuration() / 1000);
         long dur = minutesFor(next) * 60000L;
         SharedPreferences.Editor editor = prefs.edit()
                 .putInt("completed_sessions", completed)
@@ -914,6 +915,8 @@ public class TimerService extends Service {
                     @Override public JSONObject onRequestSyncState() { return getCurrentStateJson(); }
                 });
                 webServer.start();
+                final FocusWebServer server = webServer;
+                SessionLog.setListener(added -> server.broadcastSessions(added));
                 Log.i("TimerService", "Focus WebServer started on port " + FocusWebServer.PORT);
             }
             if (mdnsHelper == null) {
@@ -927,6 +930,7 @@ public class TimerService extends Service {
 
     private void stopWebServer() {
         if (webServer != null) {
+            SessionLog.setListener(null);
             try { webServer.stop(); } catch (Exception ignored) {}
             webServer = null;
         }
@@ -1036,6 +1040,7 @@ public class TimerService extends Service {
         stopAmbientPlayback();
         stopAlarmOnly();
         if (isFree) {
+            SessionLog.recordFreeIfAny(this, prefs);
             prefs.edit().putBoolean("running", false).putLong("free_elapsed_ms", 0L).apply();
             updateTimerNotification(formatFreeTime(0), false);
         } else {
@@ -1086,6 +1091,7 @@ public class TimerService extends Service {
 
     private void handleWebSetMode(String mode) {
         if (!"pomodoro".equals(mode) && !"free".equals(mode)) return;
+        if (!mode.equals(prefs.getString("timer_mode", "pomodoro"))) SessionLog.recordFreeIfAny(this, prefs);
         handler.removeCallbacks(tick);
         stopAmbientPlayback();
         stopAlarmOnly();
