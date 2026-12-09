@@ -1,6 +1,8 @@
 package com.focus.app;
 
 import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.res.AssetManager;
 import android.os.Handler;
 import android.os.Looper;
@@ -190,6 +192,7 @@ public class FocusWebServer extends NanoWSD {
             payload.put("remainingSeconds", remainingSeconds);
             payload.put("totalSeconds", totalSeconds);
             payload.put("state", isRunning ? "running" : "paused");
+            payload.put("settings", readSettings());
 
             JSONObject msg = new JSONObject();
             msg.put("type", "SYNC_STATE");
@@ -213,6 +216,7 @@ public class FocusWebServer extends NanoWSD {
 
     private void sendStateToSocket(FocusSocket socket, JSONObject payload) {
         try {
+            if (!payload.has("settings")) payload.put("settings", readSettings());
             JSONObject msg = new JSONObject();
             msg.put("type", "SYNC_STATE");
             msg.put("payload", payload);
@@ -222,6 +226,65 @@ public class FocusWebServer extends NanoWSD {
             }
         } catch (Exception e) {
             Log.w(TAG, "Error sending state to socket", e);
+        }
+    }
+
+    /** Session lengths + auto-advance, shared with the website (same keys as SettingsActivity). */
+    private JSONObject readSettings() {
+        JSONObject o = new JSONObject();
+        try {
+            SharedPreferences p = context.getSharedPreferences("focus_prefs", Context.MODE_PRIVATE);
+            o.put("study", p.getInt("study_minutes", 25));
+            o.put("short", p.getInt("short_minutes", 5));
+            o.put("long", p.getInt("long_minutes", 15));
+            o.put("longAfter", Math.max(1, Math.min(12, p.getInt("long_after", 4))));
+            o.put("autoShort", p.getBoolean("auto_short", true));
+            o.put("autoStudy", p.getBoolean("auto_study", true));
+            o.put("autoLong", p.getBoolean("auto_long", true));
+        } catch (Exception ignored) {}
+        return o;
+    }
+
+    private static int clampInt(JSONObject o, String key, int def, int min, int max) {
+        int v = o.optInt(key, def);
+        return Math.max(min, Math.min(max, v));
+    }
+
+    /** Applies settings saved from the website, exactly like SettingsActivity.saveSettings(). */
+    private void applyWebSettings(JSONObject o) {
+        if (o == null) return;
+        try {
+            SharedPreferences prefs = context.getSharedPreferences("focus_prefs", Context.MODE_PRIVATE);
+            int a = clampInt(o, "study", prefs.getInt("study_minutes", 25), 1, 600);
+            int b = clampInt(o, "short", prefs.getInt("short_minutes", 5), 1, 600);
+            int d = clampInt(o, "long", prefs.getInt("long_minutes", 15), 1, 600);
+            int e = clampInt(o, "longAfter", prefs.getInt("long_after", 4), 1, 12);
+            int currentPhase = prefs.getInt("phase", 0);
+            boolean isFree = "free".equals(prefs.getString("timer_mode", "pomodoro"));
+            boolean isRunning = prefs.getBoolean("running", false);
+            long now = System.currentTimeMillis();
+            SharedPreferences.Editor editor = prefs.edit()
+                    .putInt("study_minutes", a).putInt("short_minutes", b).putInt("long_minutes", d).putInt("long_after", e)
+                    .putBoolean("auto_short", o.optBoolean("autoShort", prefs.getBoolean("auto_short", true)))
+                    .putBoolean("auto_study", o.optBoolean("autoStudy", prefs.getBoolean("auto_study", true)))
+                    .putBoolean("auto_long", o.optBoolean("autoLong", prefs.getBoolean("auto_long", true)));
+            if (!isFree) {
+                long oldTotal = prefs.getLong("session_duration_ms", Math.max(1, prefs.getInt(currentPhase == 0 ? "study_minutes" : currentPhase == 1 ? "short_minutes" : "long_minutes", currentPhase == 0 ? 25 : currentPhase == 1 ? 5 : 15)) * 60000L);
+                long oldLeft = isRunning ? Math.max(0, prefs.getLong("end_at", now) - now) : prefs.getLong("remaining_ms", oldTotal);
+                long elapsed = Math.max(0, oldTotal - oldLeft);
+                long newTotal = (currentPhase == 0 ? a : currentPhase == 1 ? b : d) * 60000L;
+                long newLeft = Math.max(0, newTotal - elapsed);
+                editor.putLong("session_duration_ms", newTotal).putLong("remaining_ms", newLeft);
+                if (isRunning) editor.putLong("end_at", now + newLeft);
+            }
+            editor.apply();
+            if (isRunning && !isFree) {
+                Intent refresh = new Intent(context, TimerService.class);
+                refresh.setAction(TimerService.ACTION_REFRESH);
+                if (android.os.Build.VERSION.SDK_INT >= 26) context.startForegroundService(refresh); else context.startService(refresh);
+            }
+        } catch (Exception ex) {
+            Log.w(TAG, "Error applying web settings", ex);
         }
     }
 
@@ -267,6 +330,14 @@ public class FocusWebServer extends NanoWSD {
                             listener.onActionSetMode(payload.optString("mode"));
                         }
                         break;
+                    case "SAVE_SETTINGS": {
+                        applyWebSettings(payload);
+                        JSONObject st = listener.onRequestSyncState();
+                        if (st != null) {
+                            for (FocusSocket s : activeSockets) sendStateToSocket(s, st);
+                        }
+                        break;
+                    }
                     case "REQUEST_SYNC":
                         JSONObject state = listener.onRequestSyncState();
                         if (state != null) {
