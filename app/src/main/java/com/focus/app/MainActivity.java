@@ -936,6 +936,9 @@ public class MainActivity extends Activity {
     }
     @Override protected void onResume() {
         super.onResume();
+        // Opening the app brings back a notification the user hid from the shade
+        if (prefs != null) prefs.edit().putBoolean("notif_hidden", false).apply();
+        else getSharedPreferences("focus_prefs", MODE_PRIVATE).edit().putBoolean("notif_hidden", false).apply();
         try {
             Intent serviceIntent = new Intent(this, TimerService.class);
             if (Build.VERSION.SDK_INT >= 26) {

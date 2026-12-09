@@ -1,5 +1,6 @@
 package com.focus.app;
 
+import android.app.AlarmManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -33,6 +34,9 @@ public class TimerService extends Service {
     public static final String ACTION_EXTRA_TIME = "com.focus.app.ACTION_EXTRA_TIME";
     public static final String ACTION_ALERT_STOPPED = "com.focus.app.ACTION_ALERT_STOPPED";
     public static final String ACTION_START_STUDY = "com.focus.app.ACTION_START_STUDY";
+    public static final String ACTION_HIDE_NOTIFICATION = "com.focus.app.ACTION_HIDE_NOTIFICATION";
+    public static final String ACTION_WAKE_CHECK = "com.focus.app.ACTION_WAKE_CHECK";
+    private long scheduledWakeAt = 0L;
 
 
     private static final String CHANNEL_TIMER = "focus_timer";
@@ -109,7 +113,23 @@ public class TimerService extends Service {
 
         if (intent != null && intent.getAction() != null) {
             String act = intent.getAction();
-            if (ACTION_STOP_ALARM.equals(act)) {
+            if (ACTION_HIDE_NOTIFICATION.equals(act)) {
+                prefs.edit().putBoolean("notif_hidden", true).apply();
+                removeTimerNotification();
+                scheduleWakeCheck();
+                return START_STICKY;
+            } else if (ACTION_WAKE_CHECK.equals(act)) {
+                scheduledWakeAt = 0L;
+                boolean run = prefs.getBoolean("running", false);
+                postForeground(buildTimerNotification("", run));
+                if (run) {
+                    handler.removeCallbacks(tick);
+                    handler.post(tick);
+                } else if (isNotificationHidden()) {
+                    stopSelf();
+                }
+                return START_STICKY;
+            } else if (ACTION_STOP_ALARM.equals(act)) {
                 stopAlarmOnly();
                 try {
                     NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
@@ -133,7 +153,7 @@ public class TimerService extends Service {
                         .apply();
                 handler.removeCallbacks(tick);
                 syncAmbientPlayback();
-                startForeground(10, buildTimerNotification(clock(dur), true));
+                postForeground(buildTimerNotification(clock(dur), true));
                 handler.post(tick);
                 broadcastWebState();
                 return START_STICKY;
@@ -156,7 +176,7 @@ public class TimerService extends Service {
                         .apply();
                 handler.removeCallbacks(tick);
                 syncAmbientPlayback();
-                startForeground(10, buildTimerNotification(clock(addMs), true));
+                postForeground(buildTimerNotification(clock(addMs), true));
                 handler.post(tick);
                 broadcastWebState();
                 return START_STICKY;
@@ -189,7 +209,7 @@ public class TimerService extends Service {
                     prefs.edit().putBoolean("running", true).putLong("free_start_at", startAt).apply();
                     handler.removeCallbacks(tick);
                     syncAmbientPlayback();
-                    startForeground(10, buildTimerNotification(formatFreeTime(elapsed), true));
+                    postForeground(buildTimerNotification(formatFreeTime(elapsed), true));
                     handler.post(tick);
                     return START_STICKY;
                 }
@@ -200,7 +220,7 @@ public class TimerService extends Service {
                 prefs.edit().putBoolean("running", true).putLong("end_at", endAt).apply();
                 handler.removeCallbacks(tick);
                 syncAmbientPlayback();
-                startForeground(10, buildTimerNotification(clock(left), true));
+                postForeground(buildTimerNotification(clock(left), true));
                 handler.post(tick);
                 return START_STICKY;
             }
@@ -219,7 +239,7 @@ public class TimerService extends Service {
             long left = isRunning ? Math.max(0, prefs.getLong("end_at", now) - now) : prefs.getLong("remaining_ms", sessionDuration());
             displayTime = clock(left);
         }
-        startForeground(10, buildTimerNotification(displayTime, isRunning));
+        postForeground(buildTimerNotification(displayTime, isRunning));
         broadcastWebState();
 
         handler.removeCallbacks(tick);
@@ -783,7 +803,51 @@ public class TimerService extends Service {
         }
     }
 
+    private boolean isNotificationHidden() {
+        return prefs != null && prefs.getBoolean("notif_hidden", false);
+    }
+
+    /** Foreground start that respects "hide notification": the service stays alive for the timer, the card is removed. */
+    private void postForeground(Notification n) {
+        startForeground(10, n);
+        if (isNotificationHidden()) {
+            removeTimerNotification();
+            scheduleWakeCheck();
+        }
+    }
+
+    private void removeTimerNotification() {
+        try {
+            if (Build.VERSION.SDK_INT >= 24) stopForeground(Service.STOP_FOREGROUND_REMOVE); else stopForeground(true);
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            if (nm != null) nm.cancel(10);
+        } catch (Exception ignored) {}
+    }
+
+    /** While hidden, Android may stop the service; wake it exactly at the session end so the alert still fires. */
+    private void scheduleWakeCheck() {
+        try {
+            if (prefs == null || !prefs.getBoolean("running", false)) return;
+            if ("free".equals(prefs.getString("timer_mode", "pomodoro"))) return;
+            long endAt = prefs.getLong("end_at", 0L);
+            if (endAt <= System.currentTimeMillis() || endAt == scheduledWakeAt) return;
+            AlarmManager am = (AlarmManager) getSystemService(ALARM_SERVICE);
+            if (am == null) return;
+            Intent i = new Intent(this, TimerService.class);
+            i.setAction(ACTION_WAKE_CHECK);
+            int fl = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= 23) fl |= PendingIntent.FLAG_IMMUTABLE;
+            PendingIntent pi = Build.VERSION.SDK_INT >= 26
+                    ? PendingIntent.getForegroundService(this, 120, i, fl)
+                    : PendingIntent.getService(this, 120, i, fl);
+            if (Build.VERSION.SDK_INT >= 23) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, endAt, pi);
+            else am.setExact(AlarmManager.RTC_WAKEUP, endAt, pi);
+            scheduledWakeAt = endAt;
+        } catch (Exception ignored) {}
+    }
+
     private void updateTimerNotification(String countdownStr, boolean isRunning) {
+        if (isNotificationHidden()) { scheduleWakeCheck(); return; }
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         if (nm != null) {
             nm.notify(10, buildTimerNotification(countdownStr, isRunning));
@@ -832,6 +896,13 @@ public class TimerService extends Service {
         views.setOnClickPendingIntent(R.id.notif_logo, piOpen);
         views.setOnClickPendingIntent(R.id.notif_root, piOpen);
 
+        Intent hideIntent = new Intent(this, TimerService.class);
+        hideIntent.setAction(ACTION_HIDE_NOTIFICATION);
+        PendingIntent piHide = PendingIntent.getService(this, 4, hideIntent, piFlags);
+        views.setOnClickPendingIntent(R.id.notif_hide_btn, piHide);
+        views.setOnClickPendingIntent(R.id.notif_hide_text, piHide);
+        views.setOnClickPendingIntent(R.id.notif_hide_icon, piHide);
+
         Notification.Builder b;
         if (Build.VERSION.SDK_INT >= 26) {
             b = new Notification.Builder(this, CHANNEL_TIMER);
@@ -864,6 +935,7 @@ public class TimerService extends Service {
             b.setPriority(Notification.PRIORITY_HIGH);
             b.addAction(isRunning ? R.drawable.ic_pause : R.drawable.ic_play,
                         isRunning ? "إيقاف مؤقت" : "متابعة", piToggle);
+            b.addAction(R.drawable.ic_close_white, "إخفاء الإشعار", piHide);
         }
 
         if (Build.VERSION.SDK_INT >= 24) {
@@ -996,7 +1068,7 @@ public class TimerService extends Service {
             prefs.edit().putBoolean("running", true).putLong("free_start_at", startAt).apply();
             handler.removeCallbacks(tick);
             syncAmbientPlayback();
-            startForeground(10, buildTimerNotification(formatFreeTime(elapsed), true));
+            postForeground(buildTimerNotification(formatFreeTime(elapsed), true));
             handler.post(tick);
             broadcastWebState();
             return;
@@ -1008,7 +1080,7 @@ public class TimerService extends Service {
         prefs.edit().putBoolean("running", true).putLong("end_at", endAt).apply();
         handler.removeCallbacks(tick);
         syncAmbientPlayback();
-        startForeground(10, buildTimerNotification(clock(left), true));
+        postForeground(buildTimerNotification(clock(left), true));
         handler.post(tick);
         broadcastWebState();
     }

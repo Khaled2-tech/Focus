@@ -120,6 +120,7 @@ public class FocusWebServer extends NanoWSD {
         if (lower.endsWith(".json")) return "application/json; charset=UTF-8";
         if (lower.endsWith(".svg")) return "image/svg+xml";
         if (lower.endsWith(".png")) return "image/png";
+        if (lower.endsWith(".ico")) return "image/x-icon";
         if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
         if (lower.endsWith(".webp")) return "image/webp";
         if (lower.endsWith(".mp4")) return "video/mp4";
