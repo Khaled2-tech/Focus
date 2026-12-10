@@ -301,9 +301,12 @@ public class FocusWebServer extends NanoWSD {
                 for (FocusSocket s : activeSockets) sendHistory(s);
                 return;
             }
-            if ("UPLOAD_SESSIONS".equals(type)) {
-                JSONArray list = payload != null ? payload.optJSONArray("sessions") : null;
-                if (list != null) SessionLog.merge(context, list); // listener broadcasts SESSIONS_ADDED
+            // Sessions made on the website stay on the tablet only
+            if ("UPLOAD_SESSIONS".equals(type)) return;
+            // The tablet saved these phone sessions for good; the phone may clear them when its log is full
+            if ("ACK_SESSIONS".equals(type)) {
+                JSONArray ids = payload != null ? payload.optJSONArray("ids") : null;
+                if (ids != null) SessionLog.markSynced(context, ids);
                 return;
             }
 

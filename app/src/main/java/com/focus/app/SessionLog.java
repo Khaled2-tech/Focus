@@ -19,7 +19,8 @@ import java.util.Set;
 public final class SessionLog {
     private static final String PREFS = "focus_history";
     private static final String KEY = "sessions";
-    private static final int MAX_ENTRIES = 5000;
+    /** When the stored log goes over ~1 MB, the oldest sessions already saved on the tablet are cleared. */
+    private static final int MAX_CHARS = 1024 * 1024;
 
     public interface Listener { void onSessionsAdded(JSONArray added); }
     private static volatile Listener listener;
@@ -80,6 +81,46 @@ public final class SessionLog {
         record(c, "free", elapsed / 1000);
     }
 
+    /** The tablet confirmed these sessions are saved there: mark them, then free space if the log is over 1 MB. */
+    public static void markSynced(Context c, JSONArray ids) {
+        if (ids == null || ids.length() == 0) return;
+        synchronized (SessionLog.class) {
+            try {
+                Set<String> set = new HashSet<>();
+                for (int i = 0; i < ids.length(); i++) set.add(ids.optString(i, ""));
+                JSONArray current = all(c);
+                boolean changed = false;
+                for (int i = 0; i < current.length(); i++) {
+                    JSONObject o = current.optJSONObject(i);
+                    if (o != null && !o.optBoolean("synced", false) && set.contains(o.optString("id"))) {
+                        o.put("synced", true);
+                        changed = true;
+                    }
+                }
+                if (!changed) return;
+                current = trim(current);
+                prefs(c).edit().putString(KEY, current.toString()).apply();
+            } catch (Exception ignored) {}
+        }
+    }
+
+    /** Removes the oldest sessions that the tablet already has until the log is under MAX_CHARS.
+     *  Sessions the tablet hasn't confirmed are never removed. */
+    private static JSONArray trim(JSONArray current) {
+        int total = current.toString().length();
+        if (total <= MAX_CHARS) return current;
+        boolean[] drop = new boolean[current.length()];
+        for (int i = 0; i < current.length() && total > MAX_CHARS; i++) {
+            JSONObject o = current.optJSONObject(i);
+            if (o == null || !o.optBoolean("synced", false)) continue;
+            drop[i] = true;
+            total -= o.toString().length() + 1;
+        }
+        JSONArray kept = new JSONArray();
+        for (int i = 0; i < current.length(); i++) if (!drop[i]) kept.put(current.opt(i));
+        return kept;
+    }
+
     /** Adds entries that are not stored yet (matched by id). Returns the new ones. */
     public static JSONArray merge(Context c, JSONArray incoming) {
         JSONArray added = new JSONArray();
@@ -113,11 +154,7 @@ public final class SessionLog {
                     ids.add(id);
                 }
                 if (added.length() == 0) return added;
-                if (current.length() > MAX_ENTRIES) {
-                    JSONArray trimmed = new JSONArray();
-                    for (int i = current.length() - MAX_ENTRIES; i < current.length(); i++) trimmed.put(current.get(i));
-                    current = trimmed;
-                }
+                current = trim(current);
                 prefs(c).edit().putString(KEY, current.toString()).apply();
             } catch (Exception ignored) {
                 return added;
