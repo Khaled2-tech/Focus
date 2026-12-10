@@ -1241,6 +1241,16 @@ public class TimerService extends Service {
         stopAlarmOnly();
         handler.removeCallbacks(tick);
         int currentPhase = prefs != null ? prefs.getInt("phase", 0) : 0;
+        if (currentPhase == 0 && prefs != null) {
+            // Skipping a study session keeps the minutes already studied (focus time, not a completed session)
+            long now = System.currentTimeMillis();
+            long total = sessionDuration();
+            long left = prefs.getBoolean("running", false)
+                    ? Math.max(0, prefs.getLong("end_at", now) - now)
+                    : prefs.getLong("remaining_ms", total);
+            long studied = Math.max(0, Math.min(total, total - left));
+            SessionLog.record(this, "focus", studied / 1000, true);
+        }
         int nextPhase = (currentPhase == 0) ? 1 : 0;
         long nextDur = minutesFor(nextPhase) * 60000L;
         prefs.edit()

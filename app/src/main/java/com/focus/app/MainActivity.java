@@ -650,6 +650,14 @@ public class MainActivity extends Activity {
         }
     }
     private void nextPhase() {
+        // Skipping a study session keeps the minutes already studied (focus time, not a completed session)
+        if (phase == 0 && prefs != null) {
+            long now = System.currentTimeMillis();
+            long total = sessionDuration();
+            long left = running ? Math.max(0, prefs.getLong("end_at", now) - now) : prefs.getLong("remaining_ms", total);
+            long studied = Math.max(0, Math.min(total, total - left));
+            SessionLog.record(this, "focus", studied / 1000, true);
+        }
         stopCurrent();
         phase = (phase + 1) % 3;
         long d = durationFor(phase);
