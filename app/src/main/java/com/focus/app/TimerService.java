@@ -36,6 +36,8 @@ public class TimerService extends Service {
     public static final String ACTION_START_STUDY = "com.focus.app.ACTION_START_STUDY";
     public static final String ACTION_HIDE_NOTIFICATION = "com.focus.app.ACTION_HIDE_NOTIFICATION";
     public static final String ACTION_WAKE_CHECK = "com.focus.app.ACTION_WAKE_CHECK";
+    public static final String ACTION_DISMISS_BREAK_END = "com.focus.app.ACTION_DISMISS_BREAK_END";
+    private static final int NOTIF_BREAK_END = 12;
     private long scheduledWakeAt = 0L;
 
 
@@ -113,7 +115,10 @@ public class TimerService extends Service {
 
         if (intent != null && intent.getAction() != null) {
             String act = intent.getAction();
-            if (ACTION_HIDE_NOTIFICATION.equals(act)) {
+            if (ACTION_DISMISS_BREAK_END.equals(act)) {
+                cancelBreakEndedNotification();
+                return START_STICKY;
+            } else if (ACTION_HIDE_NOTIFICATION.equals(act)) {
                 prefs.edit().putBoolean("notif_hidden", true).apply();
                 removeTimerNotification();
                 scheduleWakeCheck();
@@ -138,6 +143,7 @@ public class TimerService extends Service {
                 return START_STICKY;
             } else if (ACTION_START_STUDY.equals(act)) {
                 stopAlarmOnly();
+                cancelBreakEndedNotification();
                 try {
                     NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
                     if (nm != null) nm.cancel(11);
@@ -327,8 +333,85 @@ public class TimerService extends Service {
             NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
             if (nm != null) nm.cancel(10);
         } catch (Exception ignored) {}
+        if (phase != 0) showBreakEndedNotification(phase, dur);
         handler.removeCallbacks(tick);
         finishing = false;
+    }
+
+    /** Card in the notification shade after a break ends (same look as the timer card) with a "start study" button. */
+    private void showBreakEndedNotification(int endedPhase, long studyMs) {
+        try {
+            int piFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= 23) piFlags |= PendingIntent.FLAG_IMMUTABLE;
+
+            Intent open = new Intent(this, MainActivity.class);
+            open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            PendingIntent piOpen = PendingIntent.getActivity(this, 130, open, piFlags);
+
+            Intent startI = new Intent(this, TimerService.class);
+            startI.setAction(ACTION_START_STUDY);
+            PendingIntent piStart = Build.VERSION.SDK_INT >= 26
+                    ? PendingIntent.getForegroundService(this, 131, startI, piFlags)
+                    : PendingIntent.getService(this, 131, startI, piFlags);
+
+            Intent hideI = new Intent(this, TimerService.class);
+            hideI.setAction(ACTION_DISMISS_BREAK_END);
+            PendingIntent piHide = PendingIntent.getService(this, 132, hideI, piFlags);
+
+            String title = "Focus • " + (endedPhase == 1 ? "انتهت الاستراحة القصيرة" : "انتهت الاستراحة الطويلة");
+
+            RemoteViews views = new RemoteViews(getPackageName(), R.layout.notification_timer);
+            views.setTextViewText(R.id.notif_phase_title, title);
+            views.setTextViewText(R.id.notif_countdown, clock(studyMs));
+            views.setTextViewText(R.id.notif_action_text, "بدء المذاكرة");
+            views.setImageViewResource(R.id.notif_action_icon, R.drawable.ic_play);
+            views.setImageViewResource(R.id.notif_logo, R.drawable.ic_focus_logo);
+            views.setOnClickPendingIntent(R.id.notif_action_btn, piStart);
+            views.setOnClickPendingIntent(R.id.notif_action_text, piStart);
+            views.setOnClickPendingIntent(R.id.notif_action_icon, piStart);
+            views.setOnClickPendingIntent(R.id.notif_hide_btn, piHide);
+            views.setOnClickPendingIntent(R.id.notif_hide_text, piHide);
+            views.setOnClickPendingIntent(R.id.notif_hide_icon, piHide);
+            views.setOnClickPendingIntent(R.id.notif_phase_title, piOpen);
+            views.setOnClickPendingIntent(R.id.notif_countdown, piOpen);
+            views.setOnClickPendingIntent(R.id.notif_logo, piOpen);
+            views.setOnClickPendingIntent(R.id.notif_root, piOpen);
+
+            Notification.Builder b = Build.VERSION.SDK_INT >= 26
+                    ? new Notification.Builder(this, CHANNEL_TIMER)
+                    : new Notification.Builder(this);
+            b.setSmallIcon(R.drawable.ic_focus_logo)
+             .setContentTitle(title)
+             .setContentText("حان وقت العودة إلى المذاكرة")
+             .setContentIntent(piOpen)
+             .setOngoing(true)
+             .setOnlyAlertOnce(true);
+            if (Build.VERSION.SDK_INT >= 21) b.setVisibility(Notification.VISIBILITY_PUBLIC);
+            if (Build.VERSION.SDK_INT >= 16) {
+                b.setPriority(Notification.PRIORITY_HIGH);
+                b.addAction(R.drawable.ic_play, "بدء المذاكرة", piStart);
+                b.addAction(R.drawable.ic_close_white, "إخفاء الإشعار", piHide);
+            }
+            if (Build.VERSION.SDK_INT >= 24) {
+                b.setCustomContentView(views);
+                b.setCustomBigContentView(views);
+            } else {
+                b.setContent(views);
+            }
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            if (nm != null) nm.notify(NOTIF_BREAK_END, b.build());
+            breakEndedShown = true;
+        } catch (Exception ignored) {}
+    }
+
+    private boolean breakEndedShown;
+
+    private void cancelBreakEndedNotification() {
+        breakEndedShown = false;
+        try {
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            if (nm != null) nm.cancel(NOTIF_BREAK_END);
+        } catch (Exception ignored) {}
     }
 
     private void showCompletionAlert(int endedPhase) {
@@ -809,6 +892,7 @@ public class TimerService extends Service {
 
     /** Foreground start that respects "hide notification": the service stays alive for the timer, the card is removed. */
     private void postForeground(Notification n) {
+        if (prefs != null && prefs.getBoolean("running", false)) cancelBreakEndedNotification();
         startForeground(10, n);
         if (isNotificationHidden()) {
             removeTimerNotification();
@@ -1117,7 +1201,15 @@ public class TimerService extends Service {
             updateTimerNotification(formatFreeTime(0), false);
         } else {
             long total = sessionDuration();
-            prefs.edit().putBoolean("running", false).putLong("remaining_ms", total).apply();
+            if (prefs.getInt("phase", 0) == 0) {
+                long now = System.currentTimeMillis();
+                long left = prefs.getBoolean("running", false)
+                        ? Math.max(0, prefs.getLong("end_at", now) - now)
+                        : prefs.getLong("remaining_ms", total);
+                SessionLog.record(this, "focus", Math.max(0, total - left) / 1000, true);
+            }
+            prefs.edit().putBoolean("running", false).putLong("remaining_ms", total)
+                    .putInt("completed_sessions", 0).apply();
             updateTimerNotification(clock(total), false);
         }
         broadcastWebState();

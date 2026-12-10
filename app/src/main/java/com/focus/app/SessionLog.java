@@ -47,6 +47,11 @@ public final class SessionLog {
     }
 
     public static void record(Context c, String type, long seconds) {
+        record(c, type, seconds, false);
+    }
+
+    /** partial = study time kept when the timer is reset mid-session (counts as focus time, not as a session). */
+    public static void record(Context c, String type, long seconds, boolean partial) {
         if (seconds < 60) return; // ignore anything shorter than a minute
         try {
             long now = System.currentTimeMillis();
@@ -56,6 +61,7 @@ public final class SessionLog {
             e.put("seconds", seconds);
             e.put("end", now);
             e.put("src", "app");
+            if (partial) e.put("partial", true);
             JSONArray one = new JSONArray();
             one.put(e);
             merge(c, one);
@@ -101,6 +107,7 @@ public final class SessionLog {
                     clean.put("seconds", secs);
                     clean.put("end", end);
                     clean.put("src", o.optString("src", "web"));
+                    if (o.optBoolean("partial", false)) clean.put("partial", true);
                     current.put(clean);
                     added.put(clean);
                     ids.add(id);
