@@ -323,6 +323,7 @@ public class TimerService extends Service {
             syncAmbientPlayback();
             updateTimerNotification(clock(dur), true);
             finishing = false;
+            broadcastWebState();
             handler.post(tick);
             return;
         }
@@ -336,6 +337,7 @@ public class TimerService extends Service {
         if (phase != 0) showBreakEndedNotification(phase, dur);
         handler.removeCallbacks(tick);
         finishing = false;
+        broadcastWebState();
     }
 
     /** Card in the notification shade after a break ends (same look as the timer card) with a "start study" button. */
@@ -1062,7 +1064,8 @@ public class TimerService extends Service {
         try {
             if (webServer == null) {
                 webServer = new FocusWebServer(this, new FocusWebServer.ActionListener() {
-                    @Override public void onActionStart() { handleWebStart(); }
+                    @Override public void onActionStart(String phase, String timerMode) { handleWebStart(phase, timerMode); }
+                    @Override public void onActionSetPhase(String phase) { handleWebSetPhase(phase); }
                     @Override public void onActionPause() { handleWebPause(); }
                     @Override public void onActionReset() { handleWebReset(); }
                     @Override public void onActionAddTime(long addSeconds) { handleWebAddTime(addSeconds); }
@@ -1143,8 +1146,42 @@ public class TimerService extends Service {
         }
     }
 
-    private void handleWebStart() {
-        boolean isFree = prefs != null && "free".equals(prefs.getString("timer_mode", "pomodoro"));
+    /** study / focus -> 0, short_break -> 1, long_break -> 2, anything else -> -1 */
+    private static int phaseIndex(String phase) {
+        if (phase == null) return -1;
+        switch (phase) {
+            case "study": case "focus": return 0;
+            case "short_break": return 1;
+            case "long_break": return 2;
+            default: return -1;
+        }
+    }
+
+    /** Clears end-of-session cards and the alarm, and brings back a hidden timer notification. */
+    private void clearEndAlertsForNewSession() {
+        stopAlarmOnly();
+        cancelBreakEndedNotification();
+        try {
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            if (nm != null) nm.cancel(11);
+        } catch (Exception ignored) {}
+        if (prefs != null) prefs.edit().putBoolean("notif_hidden", false).apply();
+    }
+
+    /** A session started on the website runs here exactly as if it was started in the app. */
+    private void handleWebStart(String phase, String timerMode) {
+        if (prefs == null) return;
+        if (("free".equals(timerMode) || "pomodoro".equals(timerMode))
+                && !timerMode.equals(prefs.getString("timer_mode", "pomodoro"))) {
+            handleWebSetMode(timerMode);
+        }
+        clearEndAlertsForNewSession();
+        boolean isFree = "free".equals(prefs.getString("timer_mode", "pomodoro"));
+        int wanted = phaseIndex(phase);
+        if (!isFree && wanted >= 0 && wanted != prefs.getInt("phase", 0)) {
+            long d = minutesFor(wanted) * 60000L;
+            prefs.edit().putInt("phase", wanted).putLong("session_duration_ms", d).putLong("remaining_ms", d).apply();
+        }
         if (isFree) {
             long now = System.currentTimeMillis();
             long elapsed = prefs.getLong("free_elapsed_ms", 0L);
@@ -1260,6 +1297,21 @@ public class TimerService extends Service {
                 .putLong("remaining_ms", nextDur)
                 .apply();
         updateTimerNotification(clock(nextDur), false);
+        broadcastWebState();
+    }
+
+    /** The website picked a session tab (study / short break / long break). */
+    private void handleWebSetPhase(String phase) {
+        if (prefs == null || "free".equals(prefs.getString("timer_mode", "pomodoro"))) return;
+        int p = phaseIndex(phase);
+        if (p < 0) return;
+        handler.removeCallbacks(tick);
+        stopAmbientPlayback();
+        stopAlarmOnly();
+        long d = minutesFor(p) * 60000L;
+        prefs.edit().putInt("phase", p).putBoolean("running", false)
+                .putLong("session_duration_ms", d).putLong("remaining_ms", d).apply();
+        updateTimerNotification(clock(d), false);
         broadcastWebState();
     }
 

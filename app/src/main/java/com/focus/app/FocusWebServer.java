@@ -27,7 +27,8 @@ public class FocusWebServer extends NanoWSD {
     public static final int PORT = 8080;
 
     public interface ActionListener {
-        void onActionStart();
+        void onActionStart(String phase, String timerMode);
+        void onActionSetPhase(String phase);
         void onActionPause();
         void onActionReset();
         void onActionAddTime(long addSeconds);
@@ -194,6 +195,7 @@ public class FocusWebServer extends NanoWSD {
             payload.put("totalSeconds", totalSeconds);
             payload.put("state", isRunning ? "running" : "paused");
             payload.put("settings", readSettings());
+            payload.put("completed", readCompleted());
 
             JSONObject msg = new JSONObject();
             msg.put("type", "SYNC_STATE");
@@ -218,6 +220,7 @@ public class FocusWebServer extends NanoWSD {
     private void sendStateToSocket(FocusSocket socket, JSONObject payload) {
         try {
             if (!payload.has("settings")) payload.put("settings", readSettings());
+            if (!payload.has("completed")) payload.put("completed", readCompleted());
             JSONObject msg = new JSONObject();
             msg.put("type", "SYNC_STATE");
             msg.put("payload", payload);
@@ -228,6 +231,12 @@ public class FocusWebServer extends NanoWSD {
         } catch (Exception e) {
             Log.w(TAG, "Error sending state to socket", e);
         }
+    }
+
+    private int readCompleted() {
+        try {
+            return context.getSharedPreferences("focus_prefs", Context.MODE_PRIVATE).getInt("completed_sessions", 0);
+        } catch (Exception e) { return 0; }
     }
 
     /** Session lengths + auto-advance, shared with the website (same keys as SettingsActivity). */
@@ -314,8 +323,20 @@ public class FocusWebServer extends NanoWSD {
                 if (listener == null) return;
                 switch (type) {
                     case "ACTION_START":
-                        listener.onActionStart();
+                        // The website says which session it started (study / short / long, pomodoro / free)
+                        listener.onActionStart(payload != null ? payload.optString("phase", null) : null,
+                                payload != null ? payload.optString("timerMode", null) : null);
                         break;
+                    case "SET_PHASE":
+                        if (payload != null && payload.has("phase")) listener.onActionSetPhase(payload.optString("phase"));
+                        break;
+                    case "ACTION_SET_MODE": {
+                        // Older pages send the session tab here (focus / short_break / long_break)
+                        String m = payload != null ? payload.optString("mode", "") : "";
+                        if ("pomodoro".equals(m) || "free".equals(m)) listener.onActionSetMode(m);
+                        else if (!m.isEmpty()) listener.onActionSetPhase(m);
+                        break;
+                    }
                     case "ACTION_PAUSE":
                         listener.onActionPause();
                         break;

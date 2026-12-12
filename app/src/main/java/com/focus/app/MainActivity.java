@@ -866,7 +866,11 @@ public class MainActivity extends Activity {
     private void stopCurrent() {
         if (running) {
             prefs.edit().putBoolean("running", false).apply();
-            stopService(new Intent(this, TimerService.class));
+            // Refresh the service instead of stopping it, so the local server keeps the website in sync
+            try {
+                Intent refresh = new Intent(this, TimerService.class);
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(refresh); else startService(refresh);
+            } catch (Exception ignored) {}
             running = false;
         }
         stopTicker();
