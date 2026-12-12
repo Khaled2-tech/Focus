@@ -48,10 +48,11 @@ public class TimerService extends Service {
     private SharedPreferences prefs;
     private PowerManager.WakeLock wakeLock;
     private MediaPlayer alarmPlayer;
-    private SeamlessAmbientPlayer ambientPlayer;
-    private String activeAmbientKey;
+    // Several ambient sounds can play together (like Flocus): one seamless player per selected sound
+    private final java.util.Map<String, SeamlessAmbientPlayer> ambientPlayers = new java.util.HashMap<>();
 
-    private final Runnable ambientStopRunnable = this::stopAmbientPlayback;
+    // Fires exactly when the study session ends: the ambient sounds stop and the alert plays right after
+    private final Runnable ambientStopRunnable = this::onSessionEndReached;
     private final Runnable alarmTimeoutRunnable = this::stopAlarmOnly;
 
     private final SharedPreferences.OnSharedPreferenceChangeListener ambientPrefsListener = (shared, key) -> {
@@ -84,9 +85,6 @@ public class TimerService extends Service {
                 return;
             }
             long left = prefs.getLong("end_at", 0L) - System.currentTimeMillis();
-            if (left <= 1000L) {
-                stopAmbientPlayback();
-            }
             if (left <= 0) {
                 stopAmbientPlayback();
                 finishSession();
@@ -616,54 +614,86 @@ public class TimerService extends Service {
         }
     }
 
+    /** Selected ambient sounds, saved comma separated in "ambient_sound_key" (one key = the old single choice). */
+    private java.util.List<String> selectedAmbientKeys() {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        String raw = prefs != null ? prefs.getString("ambient_sound_key", "") : "";
+        if (raw == null) return out;
+        for (String k : raw.split(",")) {
+            k = k.trim();
+            if (!k.isEmpty() && !out.contains(k)) out.add(k);
+        }
+        return out;
+    }
+
     private void syncAmbientPlayback() {
         if (prefs == null) return;
         boolean isFree = "free".equals(prefs.getString("timer_mode", "pomodoro"));
         boolean isStudy = isFree || prefs.getInt("phase", 0) == 0;
         boolean shouldPlay = prefs.getBoolean("running", false)
                 && isStudy
-                && prefs.getBoolean("ambient_play_enabled", false);
-        String key = prefs.getString("ambient_sound_key", "");
-        int rawRes = rawResForAmbientKey(key);
-        if (!shouldPlay || key.isEmpty() || rawRes == 0) {
+                && prefs.getBoolean("ambient_play_enabled", false)
+                && alarmPlayer == null;   // stay silent while the alert sound plays
+        java.util.List<String> keys = selectedAmbientKeys();
+        if (!shouldPlay || keys.isEmpty()) {
             stopAmbientPlayback();
             return;
         }
-
-        if (ambientPlayer == null) {
-            ambientPlayer = new SeamlessAmbientPlayer(this);
+        float volume = prefs.getFloat("ambient_volume", 0.70f);
+        java.util.Iterator<java.util.Map.Entry<String, SeamlessAmbientPlayer>> it = ambientPlayers.entrySet().iterator();
+        while (it.hasNext()) {
+            java.util.Map.Entry<String, SeamlessAmbientPlayer> e = it.next();
+            if (!keys.contains(e.getKey())) {
+                e.getValue().stop();
+                it.remove();
+            }
         }
-
-        if (!key.equals(activeAmbientKey) || !ambientPlayer.isPlaying()) {
-            activeAmbientKey = key;
-            float volume = prefs.getFloat("ambient_volume", 0.70f);
-            ambientPlayer.play(rawRes, volume);
-        } else {
-            float volume = prefs.getFloat("ambient_volume", 0.70f);
-            ambientPlayer.setVolume(volume);
+        for (String key : keys) {
+            int rawRes = rawResForAmbientKey(key);
+            if (rawRes == 0) continue;
+            SeamlessAmbientPlayer p = ambientPlayers.get(key);
+            if (p == null) {
+                p = new SeamlessAmbientPlayer(this);
+                ambientPlayers.put(key, p);
+            }
+            if (!p.isPlaying()) p.play(rawRes, volume);
+            else p.setVolume(volume);
+        }
+        if (ambientPlayers.isEmpty()) {
+            stopAmbientPlayback();
+            return;
         }
         scheduleAmbientStop();
     }
 
+    /** Wakes up exactly at the end of the study session (the 1-second ticker can be up to a second late). */
     private void scheduleAmbientStop() {
         handler.removeCallbacks(ambientStopRunnable);
-        if (prefs == null || ambientPlayer == null || !ambientPlayer.isPlaying()) return;
-        long stopAt = prefs.getLong("end_at", 0L) - 1000L;
-        long delay = stopAt - System.currentTimeMillis();
-        if (delay <= 0) {
-            stopAmbientPlayback();
-        } else {
-            handler.postDelayed(ambientStopRunnable, delay);
+        if (prefs == null || ambientPlayers.isEmpty()) return;
+        if ("free".equals(prefs.getString("timer_mode", "pomodoro"))) return;
+        long delay = Math.max(0L, prefs.getLong("end_at", 0L) - System.currentTimeMillis());
+        handler.postDelayed(ambientStopRunnable, delay);
+    }
+
+    private void onSessionEndReached() {
+        if (prefs == null || !prefs.getBoolean("running", false)
+                || "free".equals(prefs.getString("timer_mode", "pomodoro"))) return;
+        long left = prefs.getLong("end_at", 0L) - System.currentTimeMillis();
+        if (left > 50L) {
+            scheduleAmbientStop();
+            return;
         }
+        handler.removeCallbacks(tick);
+        // finishSession() silences the ambient sounds and starts the alert immediately after
+        finishSession();
     }
 
     private void stopAmbientPlayback() {
         handler.removeCallbacks(ambientStopRunnable);
-        if (ambientPlayer != null) {
-            ambientPlayer.stop();
-            ambientPlayer = null;
+        for (SeamlessAmbientPlayer p : ambientPlayers.values()) {
+            try { p.stop(); } catch (Exception ignored) {}
         }
-        activeAmbientKey = null;
+        ambientPlayers.clear();
     }
 
     /**
@@ -820,6 +850,7 @@ public class TimerService extends Service {
             }
             alarmPlayer.setVolume(vol, vol);
             alarmPlayer.setOnCompletionListener(mp -> stopAlarmOnly());
+            alarmPlayer.setOnErrorListener((mp, what, extra) -> { stopAlarmOnly(); return true; });
             alarmPlayer.start();
 
             // Maximum 1 minute alert sound duration as specified in Notifications_System.md
@@ -832,6 +863,8 @@ public class TimerService extends Service {
     private void stopAlarmOnly() {
         handler.removeCallbacks(alarmTimeoutRunnable);
         stopAlarm();
+        // The alert is over: bring back the ambient sounds if a study session is running
+        handler.post(this::syncAmbientPlayback);
         try {
             sendBroadcast(new Intent(ACTION_ALERT_STOPPED));
         } catch (Exception ignored) {}

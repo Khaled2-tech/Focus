@@ -122,7 +122,8 @@ public class SettingsActivity extends Activity {
     private boolean expanded;
     private boolean compact;
     private MediaPlayer previewPlayer;
-    private MediaPlayer ambientPlayer;
+    // Preview players (settings screen, timer not running): one per selected sound
+    private final java.util.Map<String, MediaPlayer> previewAmbient = new java.util.HashMap<>();
     private boolean ambientExpanded;
     private LinearLayout ambientGrid;
     private TextView moreAmbient;
@@ -174,33 +175,66 @@ public class SettingsActivity extends Activity {
                 .into(target);
     }
 
-    private void playAmbient(int rawRes) {
-        if (ambientPlayer != null) {
-            try { ambientPlayer.stop(); ambientPlayer.release(); } catch (Exception ignored) {}
-            ambientPlayer = null;
+    /** Selected ambient sounds (several can play together), saved comma separated in "ambient_sound_key". */
+    static List<String> selectedAmbientKeys(SharedPreferences p) {
+        List<String> out = new ArrayList<>();
+        String raw = p != null ? p.getString("ambient_sound_key", "") : "";
+        if (raw == null) return out;
+        for (String k : raw.split(",")) {
+            k = k.trim();
+            if (!k.isEmpty() && !out.contains(k)) out.add(k);
         }
+        return out;
+    }
+
+    private void saveAmbientKeys(List<String> keys) {
+        prefs.edit().putString("ambient_sound_key", android.text.TextUtils.join(",", keys)).apply();
+    }
+
+    private static AmbientSoundItem ambientItem(String key) {
+        for (AmbientSoundItem item : AMBIENT_ITEMS) if (item.key.equals(key)) return item;
+        return null;
+    }
+
+    private void startPreview(AmbientSoundItem item) {
+        if (item == null || previewAmbient.containsKey(item.key)) return;
         try {
-            ambientPlayer = MediaPlayer.create(this, rawRes);
-            if (ambientPlayer == null) return;
+            MediaPlayer mp = MediaPlayer.create(this, item.rawRes);
+            if (mp == null) return;
             float vol = prefs.getFloat("ambient_volume", 0.70f);
-            ambientPlayer.setVolume(vol, vol);
-            ambientPlayer.setLooping(true);
-            ambientPlayer.start();
+            mp.setVolume(vol, vol);
+            mp.setLooping(true);
+            mp.start();
+            previewAmbient.put(item.key, mp);
         } catch (Exception ignored) {}
+    }
+
+    private void stopPreview(String key) {
+        MediaPlayer mp = previewAmbient.remove(key);
+        if (mp != null) {
+            try { mp.stop(); mp.release(); } catch (Exception ignored) {}
+        }
+    }
+
+    private void playSelectedAmbient() {
+        for (String key : selectedAmbientKeys(prefs)) startPreview(ambientItem(key));
         updateAmbientPlayButton();
     }
 
-    private void stopAmbient() {
-        if (ambientPlayer != null) {
-            try { ambientPlayer.stop(); ambientPlayer.release(); } catch (Exception ignored) {}
-            ambientPlayer = null;
+    private void releaseAllPreviews() {
+        for (MediaPlayer mp : previewAmbient.values()) {
+            try { mp.stop(); mp.release(); } catch (Exception ignored) {}
         }
+        previewAmbient.clear();
+    }
+
+    private void stopAmbient() {
+        releaseAllPreviews();
         updateAmbientPlayButton();
     }
 
     private void toggleAmbientPlayback() {
-        String selectedKey = prefs.getString("ambient_sound_key", "");
-        if (selectedKey.isEmpty()) {
+        if (selectedAmbientKeys(prefs).isEmpty()) {
             Toast.makeText(this, "اختر صوتاً أولاً", Toast.LENGTH_SHORT).show();
             return;
         }
@@ -213,12 +247,7 @@ public class SettingsActivity extends Activity {
             prefs.edit().putBoolean("ambient_play_enabled", true).apply();
             boolean timerRunning = prefs.getBoolean("running", false);
             if (!timerRunning) {
-                for (AmbientSoundItem item : AMBIENT_ITEMS) {
-                    if (item.key.equals(selectedKey)) {
-                        playAmbient(item.rawRes);
-                        break;
-                    }
-                }
+                playSelectedAmbient();
             } else {
                 // TimerService owns playback during a running session.
                 stopAmbient();
@@ -320,9 +349,9 @@ public class SettingsActivity extends Activity {
         save.setOnClickListener(v -> saveSettings());
         back.setOnClickListener(v -> finish());
 
-        // 1. مدة الفترات
+        // 1. مدة الجلسات
         LinearLayout durations = card(page);
-        sectionTitle(durations, "مدة الفترات", R.drawable.ic_clock);
+        sectionTitle(durations, "مدة الجلسات", R.drawable.ic_clock);
         LinearLayout r1 = horizontal();
         r1.addView(fieldColumn("مدة المذاكرة", "study_minutes", 25, R.drawable.ic_book_open, "دقائق"), new LinearLayout.LayoutParams(0, -2, 1));
         r1.addView(fieldColumn("مدة الاستراحة القصيرة", "short_minutes", 5, R.drawable.ic_coffee, "دقائق"), new LinearLayout.LayoutParams(0, -2, 1));
@@ -413,10 +442,8 @@ public class SettingsActivity extends Activity {
                     float vol = Math.max(0.01f, progress / 100f);
                     prefs.edit().putInt("ambient_volume_percent", progress)
                             .putFloat("ambient_volume", vol).apply();
-                    if (ambientPlayer != null) {
-                        try {
-                            ambientPlayer.setVolume(vol, vol);
-                        } catch (Exception ignored) {}
+                    for (MediaPlayer mp : previewAmbient.values()) {
+                        try { mp.setVolume(vol, vol); } catch (Exception ignored) {}
                     }
                 }
             }
@@ -1112,7 +1139,7 @@ public class SettingsActivity extends Activity {
     private void renderAmbientGrid() {
         if (ambientGrid == null) return;
         ambientGrid.removeAllViews();
-        String activeKey = prefs.getString("ambient_sound_key", "");
+        List<String> activeKeys = selectedAmbientKeys(prefs);
         int max = ambientExpanded ? AMBIENT_ITEMS.length : 2;
 
         for (int i = 0; i < max; i += 2) {
@@ -1122,7 +1149,7 @@ public class SettingsActivity extends Activity {
             rp.topMargin = dp(i == 0 ? 0 : 8);
 
             AmbientSoundItem item1 = AMBIENT_ITEMS[i];
-            View tile1 = createAmbientTile(item1, item1.key.equals(activeKey));
+            View tile1 = createAmbientTile(item1, activeKeys.contains(item1.key));
             row.addView(tile1, new LinearLayout.LayoutParams(0, dp(100), 1));
 
             View spacer = new View(this);
@@ -1130,7 +1157,7 @@ public class SettingsActivity extends Activity {
 
             if (i + 1 < max) {
                 AmbientSoundItem item2 = AMBIENT_ITEMS[i + 1];
-                View tile2 = createAmbientTile(item2, item2.key.equals(activeKey));
+                View tile2 = createAmbientTile(item2, activeKeys.contains(item2.key));
                 row.addView(tile2, new LinearLayout.LayoutParams(0, dp(100), 1));
             } else {
                 View empty = new View(this);
@@ -1170,19 +1197,24 @@ public class SettingsActivity extends Activity {
         tile.addView(nameView);
 
         tile.setOnClickListener(v -> {
-            String active = prefs.getString("ambient_sound_key", "");
+            // Tap adds the sound to the mix, tap again removes it (several sounds can play together)
+            List<String> keys = selectedAmbientKeys(prefs);
             boolean enabled = prefs.getBoolean("ambient_play_enabled", false);
-            if (item.key.equals(active)) {
-                prefs.edit().putString("ambient_sound_key", "")
-                        .putBoolean("ambient_play_enabled", false).apply();
-                stopAmbient();
+            boolean timerRunning = prefs.getBoolean("running", false);
+            if (keys.contains(item.key)) {
+                keys.remove(item.key);
+                saveAmbientKeys(keys);
+                stopPreview(item.key);
+                if (keys.isEmpty()) {
+                    prefs.edit().putBoolean("ambient_play_enabled", false).apply();
+                    stopAmbient();
+                }
                 Toast.makeText(this, "تم إلغاء اختيار " + item.name, Toast.LENGTH_SHORT).show();
             } else {
-                prefs.edit().putString("ambient_sound_key", item.key).apply();
-                boolean timerRunning = prefs.getBoolean("running", false);
-                if (enabled && !timerRunning) playAmbient(item.rawRes);
-                else stopAmbient();
-                Toast.makeText(this, "تم اختيار " + item.name, Toast.LENGTH_SHORT).show();
+                keys.add(item.key);
+                saveAmbientKeys(keys);
+                if (enabled && !timerRunning) startPreview(item);
+                Toast.makeText(this, "تمت إضافة " + item.name, Toast.LENGTH_SHORT).show();
             }
             updateAmbientPlayButton();
             renderAmbientGrid();
@@ -1218,10 +1250,7 @@ public class SettingsActivity extends Activity {
             try { previewPlayer.stop(); previewPlayer.release(); } catch (Exception ignored) {}
             previewPlayer = null;
         }
-        if (ambientPlayer != null) {
-            try { ambientPlayer.stop(); ambientPlayer.release(); } catch (Exception ignored) {}
-            ambientPlayer = null;
-        }
+        releaseAllPreviews();
         super.onDestroy();
     }
 }
