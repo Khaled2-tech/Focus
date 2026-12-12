@@ -51,6 +51,8 @@ public class MainActivity extends Activity {
     private TimerRing timerRing;
     private FrameLayout ringFrame;
     private LinearLayout controls;
+    private FrameLayout ambientBtn;
+    private ImageView ambientIcon;
     private ImageView wallpaper;
     private final Runnable tickerRunnable = new Runnable() {
         @Override public void run() {
@@ -101,6 +103,9 @@ public class MainActivity extends Activity {
                 || key.equals("remaining_ms") || key.equals("session_duration_ms") || key.equals("end_at")
                 || key.equals("long_after") || key.equals("timer_mode") || key.equals("free_start_at")
                 || key.equals("free_elapsed_ms")) {
+            runOnUiThread(this::sync);
+        }
+        if (key.equals("ambient_play_enabled") || key.equals("ambient_sound_key")) {
             runOnUiThread(this::sync);
         }
     };
@@ -439,12 +444,42 @@ public class MainActivity extends Activity {
 
         startButton = pill("ابدأ", true);
         startButton.setTextSize(compact ? 16 : 18);
-        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, dp(compact ? 46 : 50));
+        // Row: start/pause button + ambient sound mute toggle (shown only while ambient plays in a study session)
+        LinearLayout startRow = new LinearLayout(this);
+        startRow.setOrientation(LinearLayout.HORIZONTAL);
+        startRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        startRow.setGravity(Gravity.CENTER_VERTICAL);
+        int startH = dp(compact ? 46 : 50);
+        startRow.addView(startButton, new LinearLayout.LayoutParams(0, startH, 1));
+        startButton.setOnClickListener(v -> toggleTimer());
+
+        ambientBtn = new FrameLayout(this);
+        GradientDrawable ambBg = new GradientDrawable();
+        ambBg.setShape(GradientDrawable.OVAL);
+        ambBg.setColor(Color.argb(compact ? 210 : 190, 255, 255, 255));
+        ambBg.setStroke(dp(1), Color.argb(180, 255, 255, 255));
+        ambientBtn.setBackground(ambBg);
+        if (Build.VERSION.SDK_INT >= 21) ambientBtn.setElevation(dp(1));
+        ambientIcon = new ImageView(this);
+        ambientIcon.setImageResource(R.drawable.ic_volume_on);
+        FrameLayout.LayoutParams ail = new FrameLayout.LayoutParams(dp(compact ? 22 : 24), dp(compact ? 22 : 24));
+        ail.gravity = Gravity.CENTER;
+        ambientBtn.addView(ambientIcon, ail);
+        LinearLayout.LayoutParams abp = new LinearLayout.LayoutParams(startH, startH);
+        abp.setMarginStart(dp(10));
+        startRow.addView(ambientBtn, abp);
+        ambientBtn.setVisibility(View.GONE);
+        ambientBtn.setOnClickListener(v -> {
+            boolean on = prefs.getBoolean("ambient_play_enabled", false);
+            prefs.edit().putBoolean("ambient_play_enabled", !on).apply();
+            updateAmbientButton();
+        });
+
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, startH);
         sp.topMargin = dp(compact ? 10 : 14);
         sp.leftMargin = dp(14);
         sp.rightMargin = dp(14);
-        panel.addView(startButton, sp);
-        startButton.setOnClickListener(v -> toggleTimer());
+        panel.addView(startRow, sp);
 
         controls = new LinearLayout(this);
         controls.setGravity(Gravity.CENTER);
@@ -844,6 +879,7 @@ public class MainActivity extends Activity {
             phase = prefs.getInt("phase", 0);
             running = prefs.getBoolean("running", false);
             updatePhaseBadge();
+            updateAmbientButton();
 
             boolean isFree = "free".equals(prefs.getString("timer_mode", "pomodoro"));
             if (isFree) {
@@ -887,6 +923,18 @@ public class MainActivity extends Activity {
         } finally {
             inSync = false;
         }
+    }
+    /** Shows the ambient mute toggle only while a study (or free focus) session runs with an ambient sound selected. */
+    private void updateAmbientButton() {
+        if (ambientBtn == null || prefs == null) return;
+        boolean isFree = "free".equals(prefs.getString("timer_mode", "pomodoro"));
+        boolean isStudy = isFree || prefs.getInt("phase", 0) == 0;
+        boolean hasSound = !prefs.getString("ambient_sound_key", "").isEmpty();
+        boolean show = prefs.getBoolean("running", false) && isStudy && hasSound;
+        ambientBtn.setVisibility(show ? View.VISIBLE : View.GONE);
+        boolean on = prefs.getBoolean("ambient_play_enabled", false);
+        ambientIcon.setImageResource(on ? R.drawable.ic_volume_on : R.drawable.ic_volume_off);
+        ambientBtn.setContentDescription(on ? "إيقاف صوت الأجواء" : "تشغيل صوت الأجواء");
     }
     private void render(long ms) { timerText.setText(clock(ms)); }
     private String clock(long ms) {
