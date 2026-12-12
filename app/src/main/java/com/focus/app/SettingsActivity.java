@@ -377,7 +377,7 @@ public class SettingsActivity extends Activity {
         ambHeader.addView(ambTitle);
 
         ImageView ambIcon = new ImageView(this);
-        ambIcon.setImageResource(R.drawable.ic_ambient);
+        ambIcon.setImageResource(R.drawable.ic_music);
         LinearLayout.LayoutParams aip = lp(24, 24);
         aip.leftMargin = dp(8);
         ambHeader.addView(ambIcon, aip);
@@ -450,7 +450,7 @@ public class SettingsActivity extends Activity {
 
         // 3. صوت التنبيه ومستوى التنبيه (مماثل لـ Flocus تماماً وقبل السمة)
         LinearLayout alertCard = card(page);
-        sectionTitle(alertCard, "صوت التنبيه", R.drawable.ic_bell);
+        sectionTitle(alertCard, "صوت التنبيه", R.drawable.ic_bell_ring);
 
 
         String currentSoundKey = prefs.getString("alert_sound_key", "sparkle");
@@ -628,7 +628,7 @@ public class SettingsActivity extends Activity {
         themeTitle.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
         themeHeader.addView(themeTitle);
         ImageView themeIcon = new ImageView(this);
-        themeIcon.setImageResource(R.drawable.ic_image);
+        themeIcon.setImageResource(R.drawable.ic_palette);
         themeIcon.setColorFilter(c("#A88BFF"));
         LinearLayout.LayoutParams tip = lp(24, 24);
         tip.leftMargin = dp(8);
@@ -878,31 +878,34 @@ public class SettingsActivity extends Activity {
         Switch sw = new Switch(this);
         sw.setChecked(prefs.getBoolean(key, true));
 
-        int trackW = dp(48);
-        int trackH = dp(28);
-        int thumbSize = dp(22);
+        // Same switch as the Focus website: 46x26 track, 20px white knob with 3px gap, #5146D8 when on
+        int trackW = dp(46);
+        int trackH = dp(26);
+        int knob = dp(20);
+        int gap = dp(3);
 
         StateListDrawable trackList = new StateListDrawable();
 
         GradientDrawable trackOn = new GradientDrawable();
         trackOn.setShape(GradientDrawable.RECTANGLE);
         trackOn.setCornerRadius(trackH / 2f);
-        trackOn.setColor(Color.parseColor("#4F46E5")); // Rich purple matching Turn On-Off.png
+        trackOn.setColor(Color.parseColor("#5146D8"));
         trackOn.setSize(trackW, trackH);
 
         GradientDrawable trackOff = new GradientDrawable();
         trackOff.setShape(GradientDrawable.RECTANGLE);
         trackOff.setCornerRadius(trackH / 2f);
-        trackOff.setColor(Color.argb(75, 255, 255, 255)); // Glass translucent track when off
+        trackOff.setColor(Color.argb(46, 255, 255, 255)); // rgba(255,255,255,0.18)
         trackOff.setSize(trackW, trackH);
 
         trackList.addState(new int[]{android.R.attr.state_checked}, trackOn);
         trackList.addState(new int[]{}, trackOff);
 
-        GradientDrawable thumb = new GradientDrawable();
-        thumb.setShape(GradientDrawable.OVAL);
-        thumb.setColor(Color.WHITE); // Solid white circle
-        thumb.setSize(thumbSize, thumbSize);
+        GradientDrawable knobShape = new GradientDrawable();
+        knobShape.setShape(GradientDrawable.OVAL);
+        knobShape.setColor(Color.WHITE);
+        knobShape.setSize(knob, knob);
+        android.graphics.drawable.InsetDrawable thumb = new android.graphics.drawable.InsetDrawable(knobShape, gap);
 
         sw.setTrackDrawable(trackList);
         sw.setThumbDrawable(thumb);
