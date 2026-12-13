@@ -35,6 +35,7 @@ public class TimerService extends Service {
     public static final String ACTION_ALERT_STOPPED = "com.focus.app.ACTION_ALERT_STOPPED";
     public static final String ACTION_START_STUDY = "com.focus.app.ACTION_START_STUDY";
     public static final String ACTION_HIDE_NOTIFICATION = "com.focus.app.ACTION_HIDE_NOTIFICATION";
+    public static final String ACTION_RESTART_WEB_SERVER = "com.focus.app.ACTION_RESTART_WEB_SERVER";
     public static final String ACTION_WAKE_CHECK = "com.focus.app.ACTION_WAKE_CHECK";
     public static final String ACTION_DISMISS_BREAK_END = "com.focus.app.ACTION_DISMISS_BREAK_END";
     public static final String ACTION_TOGGLE_AMBIENT = "com.focus.app.ACTION_TOGGLE_AMBIENT";
@@ -128,6 +129,11 @@ public class TimerService extends Service {
                 prefs.edit().putBoolean("ambient_play_enabled", !on).apply();
                 syncAmbientPlayback();
                 refreshTimerNotificationNow();
+                return START_STICKY;
+            } else if (ACTION_RESTART_WEB_SERVER.equals(act)) {
+                stopWebServer();
+                startWebServer();
+                postForeground(buildTimerNotification(refreshText(), prefs.getBoolean("running", false)));
                 return START_STICKY;
             } else if (ACTION_HIDE_NOTIFICATION.equals(act)) {
                 prefs.edit().putBoolean("notif_hidden", true).apply();
@@ -989,6 +995,15 @@ public class TimerService extends Service {
         } catch (Exception ignored) {}
     }
 
+    private String refreshText() {
+        boolean run = prefs.getBoolean("running", false);
+        long now = System.currentTimeMillis();
+        if ("free".equals(prefs.getString("timer_mode", "pomodoro"))) {
+            return formatFreeTime(run ? Math.max(0, now - prefs.getLong("free_start_at", now)) : prefs.getLong("free_elapsed_ms", 0L));
+        }
+        return clock(run ? Math.max(0, prefs.getLong("end_at", now) - now) : prefs.getLong("remaining_ms", 0L));
+    }
+
     /** Rebuilds the timer notification for the current state (used after the ambient toggle). */
     private void refreshTimerNotificationNow() {
         if (prefs == null) return;
@@ -1128,6 +1143,7 @@ public class TimerService extends Service {
                     @Override public JSONObject onRequestSyncState() { return getCurrentStateJson(); }
                 });
                 webServer.start();
+                FocusWebServer.setServerUp(true);
                 final FocusWebServer server = webServer;
                 SessionLog.setListener(added -> server.broadcastSessions(added));
                 Log.i("TimerService", "Focus WebServer started on port " + FocusWebServer.PORT);
@@ -1146,6 +1162,7 @@ public class TimerService extends Service {
             SessionLog.setListener(null);
             try { webServer.stop(); } catch (Exception ignored) {}
             webServer = null;
+            FocusWebServer.setServerUp(false);
         }
         if (mdnsHelper != null) {
             try { mdnsHelper.stop(); } catch (Exception ignored) {}

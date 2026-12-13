@@ -682,12 +682,162 @@ public class SettingsActivity extends Activity {
         });
 
         renderThemes();
+
+        // 5. الاتصال بالموقع (آخر بطاقة)
+        buildSiteConnectionCard(page);
+
         setContentView(root);
         study.clearFocus();
         shortBreak.clearFocus();
         longBreak.clearFocus();
         cycle.clearFocus();
         page.setFocusableInTouchMode(true);
+    }
+
+    private TextView siteStateText;
+    private View siteStateDot;
+    private TextView siteIpText;
+    private final android.os.Handler siteHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable siteRefresh = new Runnable() {
+        @Override public void run() {
+            updateSiteConnectionState();
+            siteHandler.postDelayed(this, 2000);
+        }
+    };
+
+    /** Same card as "الاتصال بالهاتف" on the website, from the phone side. */
+    private void buildSiteConnectionCard(LinearLayout page) {
+        LinearLayout box = card(page);
+
+        // Header: title + icon on the right, connection state on the left
+        LinearLayout head = horizontal();
+        head.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout state = horizontal();
+        state.setGravity(Gravity.CENTER_VERTICAL);
+        state.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        state.setPadding(dp(10), dp(4), dp(10), dp(4));
+        state.setBackground(rounded(Color.argb(30, 255, 255, 255), 14, 1));
+        siteStateDot = new View(this);
+        LinearLayout.LayoutParams dlp = lp(8, 8);
+        dlp.leftMargin = dp(6);
+        state.addView(siteStateDot, dlp);
+        siteStateText = txt("غير متصل", compact ? 12 : 13, "#D0C9EC", false);
+        state.addView(siteStateText);
+        head.addView(state);
+
+        head.addView(new View(this), new LinearLayout.LayoutParams(0, 0, 1));
+        TextView title = txt("الاتصال بالموقع", compact ? 16 : 18, "#FFFFFF", true);
+        title.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        head.addView(title);
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(R.drawable.ic_wifi);
+        icon.setColorFilter(c("#A88BFF"));
+        LinearLayout.LayoutParams ip = lp(24, 24);
+        ip.leftMargin = dp(8);
+        head.addView(icon, ip);
+        LinearLayout.LayoutParams hp = lp(-1, 38);
+        hp.bottomMargin = dp(6);
+        box.addView(head, hp);
+
+        // Site address row
+        LinearLayout labelCol = vertical();
+        TextView label = txt("عنوان الموقع", compact ? 13 : 14, "#FFFFFF", true);
+        label.setGravity(Gravity.RIGHT);
+        labelCol.addView(label, lp(-1, -2));
+        siteIpText = txt("افتحه في متصفح التاب على نفس الشبكة", compact ? 11 : 12, "#C4B8FF", false);
+        siteIpText.setGravity(Gravity.RIGHT);
+        LinearLayout.LayoutParams sp = lp(-1, -2);
+        sp.topMargin = dp(4);
+        labelCol.addView(siteIpText, sp);
+        box.addView(labelCol, lp(-1, -2));
+
+        final String siteUrl = "http://Focus.Local:" + FocusWebServer.PORT;
+        TextView url = txt(siteUrl, compact ? 15 : 16, "#FFFFFF", true);
+        url.setTextDirection(View.TEXT_DIRECTION_LTR);
+        url.setGravity(Gravity.CENTER);
+        url.setBackground(rounded(Color.parseColor("#3F4773"), 24, 1));
+        url.setTextIsSelectable(false);
+        url.setOnClickListener(v -> copyText(siteUrl));
+        LinearLayout.LayoutParams up = lp(-1, compact ? 44 : 48);
+        up.topMargin = dp(10);
+        box.addView(url, up);
+
+        TextView hint = txt("اضغط على العنوان لنسخه", compact ? 11 : 12, "#9A93C4", false);
+        hint.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams hlp = lp(-1, -2);
+        hlp.topMargin = dp(6);
+        box.addView(hint, hlp);
+
+        // Restart button (same place as "إعادة الاتصال بالهاتف" on the website)
+        LinearLayout btnRow = horizontal();
+        btnRow.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        TextView restart = txt("إعادة تشغيل الاتصال بالموقع", compact ? 14 : 15, "#FFFFFF", true);
+        restart.setGravity(Gravity.CENTER);
+        restart.setPadding(dp(18), 0, dp(18), 0);
+        restart.setBackground(rounded(c("#5146D8"), 22, 0));
+        btnRow.addView(restart, new LinearLayout.LayoutParams(-2, dp(44)));
+        LinearLayout.LayoutParams bp = lp(-1, -2);
+        bp.topMargin = dp(12);
+        box.addView(btnRow, bp);
+        restart.setOnClickListener(v -> {
+            try {
+                Intent i = new Intent(this, TimerService.class);
+                i.setAction(TimerService.ACTION_RESTART_WEB_SERVER);
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
+                Toast.makeText(this, "جارٍ إعادة تشغيل الاتصال بالموقع", Toast.LENGTH_SHORT).show();
+            } catch (Exception ignored) {}
+            siteHandler.postDelayed(this::updateSiteConnectionState, 1500);
+        });
+
+        updateSiteConnectionState();
+    }
+
+    private void updateSiteConnectionState() {
+        if (siteStateText == null) return;
+        int n = FocusWebServer.getConnectedCount();
+        boolean up = FocusWebServer.isServerUp();
+        int dot;
+        if (n > 0) {
+            siteStateText.setText(n == 1 ? "متصل" : "متصل (" + n + " أجهزة)");
+            dot = Color.parseColor("#4ADE80");
+        } else if (up) {
+            siteStateText.setText("غير متصل");
+            dot = Color.parseColor("#F87171");
+        } else {
+            siteStateText.setText("الخادم متوقف");
+            dot = Color.parseColor("#9CA3AF");
+        }
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.OVAL);
+        d.setColor(dot);
+        siteStateDot.setBackground(d);
+        String ip = FocusMdnsHelper.getLocalIpAddress();
+        if (siteIpText != null) {
+            siteIpText.setText(ip != null && !ip.isEmpty()
+                    ? "افتحه في متصفح التاب على نفس الشبكة، أو بالعنوان http://" + ip + ":" + FocusWebServer.PORT
+                    : "افتحه في متصفح التاب على نفس الشبكة");
+        }
+    }
+
+    private void copyText(String value) {
+        try {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("Focus", value));
+            Toast.makeText(this, "تم نسخ العنوان", Toast.LENGTH_SHORT).show();
+        } catch (Exception ignored) {}
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        siteHandler.removeCallbacks(siteRefresh);
+        siteHandler.post(siteRefresh);
+    }
+
+    @Override protected void onPause() {
+        siteHandler.removeCallbacks(siteRefresh);
+        super.onPause();
     }
 
     private LinearLayout card(LinearLayout parent) {

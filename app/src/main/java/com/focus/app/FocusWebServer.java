@@ -131,8 +131,17 @@ public class FocusWebServer extends NanoWSD {
         return "application/octet-stream";
     }
 
+    private static volatile int connectedCount = 0;
+    private static volatile boolean serverUp = false;
+
+    /** Number of website pages connected right now (shown in the app settings). */
+    public static int getConnectedCount() { return connectedCount; }
+    public static boolean isServerUp() { return serverUp; }
+    public static void setServerUp(boolean up) { serverUp = up; if (!up) connectedCount = 0; }
+
     void addSocket(FocusSocket socket) {
         activeSockets.add(socket);
+        connectedCount = activeSockets.size();
         if (listener != null) {
             JSONObject state = listener.onRequestSyncState();
             if (state != null) {
@@ -184,6 +193,7 @@ public class FocusWebServer extends NanoWSD {
 
     void removeSocket(FocusSocket socket) {
         activeSockets.remove(socket);
+        connectedCount = activeSockets.size();
     }
 
     public void broadcastState(String mode, String phase, long remainingSeconds, long totalSeconds, boolean isRunning) {
