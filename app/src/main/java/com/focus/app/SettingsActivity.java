@@ -355,12 +355,15 @@ public class SettingsActivity extends Activity {
         LinearLayout r1 = horizontal();
         r1.addView(fieldColumn("مدة المذاكرة", "study_minutes", 25, R.drawable.ic_book_open, "دقائق"), new LinearLayout.LayoutParams(0, -2, 1));
         r1.addView(fieldColumn("مدة الاستراحة القصيرة", "short_minutes", 5, R.drawable.ic_coffee, "دقائق"), new LinearLayout.LayoutParams(0, -2, 1));
+        r1.addView(fieldColumn("مدة الاستراحة الطويلة", "long_minutes", 15, R.drawable.ic_bed, "دقائق"), new LinearLayout.LayoutParams(0, -2, 1));
         durations.addView(r1);
+        // عدد الجلسات قبل الاستراحة الطويلة: تحت باقي الخانات
         LinearLayout r2 = horizontal();
+        r2.setGravity(Gravity.CENTER_HORIZONTAL);
+        r2.setWeightSum(2f);
         LinearLayout.LayoutParams r2Lp = lp(-1, -2);
         r2Lp.topMargin = dp(8);
-        r2.addView(fieldColumn("عدد جلسات المذاكرة\nقبل الاستراحة الطويلة", "long_after", 4, R.drawable.ic_sessions_cycle, "جلسات"), new LinearLayout.LayoutParams(0, -2, 1));
-        r2.addView(fieldColumn("مدة الاستراحة الطويلة", "long_minutes", 15, R.drawable.ic_bed, "دقائق"), new LinearLayout.LayoutParams(0, -2, 1));
+        r2.addView(fieldColumn("عدد جلسات المذاكرة قبل الاستراحة الطويلة", "long_after", 4, R.drawable.ic_sessions_cycle, "جلسات"), new LinearLayout.LayoutParams(0, -2, 1));
         durations.addView(r2, r2Lp);
 
         // 1.5 وضع المؤقت
