@@ -43,7 +43,9 @@ public class TimerService extends Service {
 
 
     private static final String CHANNEL_TIMER = "focus_timer";
-    private static final String CHANNEL_ALERTS = "focus_alerts";
+    private static final String CHANNEL_ALERTS = "focus_alerts_novibe";
+    private static final String CHANNEL_ALERTS_OLD = "focus_alerts";
+    private static final int NOTIF_STUDY_END = 13;
 
     private final Handler handler = new Handler();
     private SharedPreferences prefs;
@@ -74,6 +76,10 @@ public class TimerService extends Service {
         @Override public void run() {
             if (prefs == null || !prefs.getBoolean("running", false)) {
                 return;
+            }
+            if ((prefs.getBoolean("study_end_shown", false) || prefs.getBoolean("study_end_pending", false))
+                    && studySessionActive() && alarmPlayer == null) {
+                clearStudyEndNotice();
             }
             boolean isFree = "free".equals(prefs.getString("timer_mode", "pomodoro"));
             if (isFree) {
@@ -320,7 +326,6 @@ public class TimerService extends Service {
                 .putLong("remaining_ms", dur);
 
         playAlarmForPhase(phase);
-        vibrate();
         showCompletionAlert(phase);
 
         if (advance) {
@@ -389,6 +394,58 @@ public class TimerService extends Service {
     }
 
     private boolean breakEndedShown;
+
+    /** The alert sound is over: replace the alarm card with a quiet "study session ended" card. */
+    private void settleStudyEndNotice() {
+        if (prefs == null || !prefs.getBoolean("study_end_pending", false)) return;
+        prefs.edit().putBoolean("study_end_pending", false).putBoolean("study_end_shown", true).apply();
+        try {
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            nm.cancel(11);
+            int piFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= 23) piFlags |= PendingIntent.FLAG_IMMUTABLE;
+            Intent open = new Intent(this, MainActivity.class);
+            open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            PendingIntent piOpen = PendingIntent.getActivity(this, 140, open, piFlags);
+            Notification.Builder b = Build.VERSION.SDK_INT >= 26
+                    ? new Notification.Builder(this, CHANNEL_TIMER)
+                    : new Notification.Builder(this);
+            b.setSmallIcon(R.drawable.ic_focus_logo)
+             .setContentTitle("انتهت جلسة المذاكرة!")
+             .setContentText("أحسنت! لقد أنهيت جلسة المذاكرة!")
+             .setContentIntent(piOpen)
+             .setAutoCancel(false)
+             .setOnlyAlertOnce(true);
+            if (Build.VERSION.SDK_INT >= 21) b.setVisibility(Notification.VISIBILITY_PUBLIC);
+            if (Build.VERSION.SDK_INT >= 17) {
+                b.setShowWhen(true);
+                b.setWhen(prefs.getLong("study_end_at", System.currentTimeMillis()));
+            }
+            // Auto move to the short break on: the card stays 10 minutes. Off: until swiped or a study session starts.
+            if (prefs.getBoolean("study_end_auto", true)) {
+                long left = 10 * 60000L - (System.currentTimeMillis() - prefs.getLong("study_end_at", System.currentTimeMillis()));
+                if (left <= 0) { prefs.edit().putBoolean("study_end_shown", false).apply(); return; }
+                if (Build.VERSION.SDK_INT >= 26) b.setTimeoutAfter(left);
+                else handler.postDelayed(this::clearStudyEndNotice, left);
+            }
+            nm.notify(NOTIF_STUDY_END, b.build());
+        } catch (Exception ignored) {}
+    }
+
+    /** A new study session started (app or website): remove the "study session ended" card. */
+    private void clearStudyEndNotice() {
+        if (prefs != null) prefs.edit().putBoolean("study_end_pending", false).putBoolean("study_end_shown", false).apply();
+        try {
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            if (nm != null) nm.cancel(NOTIF_STUDY_END);
+        } catch (Exception ignored) {}
+    }
+
+    private boolean studySessionActive() {
+        if (prefs == null || !prefs.getBoolean("running", false)) return false;
+        return "free".equals(prefs.getString("timer_mode", "pomodoro")) || prefs.getInt("phase", 0) == 0;
+    }
 
     private void cancelBreakEndedNotification() {
         breakEndedShown = false;
@@ -489,6 +546,12 @@ public class TimerService extends Service {
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         if (nm != null) {
             nm.notify(11, b.build());
+        }
+        if (endedPhase == 0 && prefs != null) {
+            // After the alert, a quiet "study session ended" card stays in the shade
+            prefs.edit().putBoolean("study_end_pending", true)
+                    .putBoolean("study_end_auto", prefs.getBoolean("auto_short", true))
+                    .putLong("study_end_at", System.currentTimeMillis()).apply();
         }
 
         try {
@@ -819,6 +882,7 @@ public class TimerService extends Service {
     private void stopAlarmOnly() {
         handler.removeCallbacks(alarmTimeoutRunnable);
         stopAlarm();
+        settleStudyEndNotice();
         // The alert is over: bring back the ambient sounds if a study session is running
         handler.post(this::syncAmbientPlayback);
         try {
@@ -870,10 +934,14 @@ public class TimerService extends Service {
 
             NotificationChannel cAlert = new NotificationChannel(CHANNEL_ALERTS, "تنبيهات انتهاء الجلسات", NotificationManager.IMPORTANCE_HIGH);
             cAlert.setDescription("تنبيه عند انتهاء وقت الجلسة أو الاستراحة");
-            cAlert.enableVibration(true);
+            // No vibration and no channel sound: the chosen alert sound is the only signal
+            cAlert.enableVibration(false);
+            cAlert.setVibrationPattern(new long[]{0});
+            cAlert.setSound(null, null);
             cAlert.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
             cAlert.setBypassDnd(true);
             nm.createNotificationChannel(cAlert);
+            try { nm.deleteNotificationChannel(CHANNEL_ALERTS_OLD); } catch (Exception ignored) {}
         }
     }
 
@@ -960,15 +1028,15 @@ public class TimerService extends Service {
         boolean isFree = prefs != null && "free".equals(prefs.getString("timer_mode", "pomodoro"));
         String statusText;
         if (isFree) {
-            statusText = isRunning ? "التركيز الحر جاري" : "التركيز الحر (متوقف مؤقتاً)";
+            statusText = isRunning ? "التركيز الحر جارٍ" : "التركيز الحر متوقف مؤقتاً";
         } else {
             int phase = prefs != null ? prefs.getInt("phase", 0) : 0;
             if (phase == 0) {
-                statusText = isRunning ? "جلسة مذاكرة جارية" : "جلسة مذاكرة (متوقفة مؤقتاً)";
+                statusText = isRunning ? "جلسة مذاكرة جارية" : "جلسة مذاكرة متوقفة مؤقتاً";
             } else if (phase == 1) {
-                statusText = isRunning ? "استراحة قصيرة جارية" : "استراحة قصيرة (متوقفة مؤقتاً)";
+                statusText = isRunning ? "استراحة قصيرة" : "استراحة قصيرة متوقفة";
             } else {
-                statusText = isRunning ? "استراحة طويلة جارية" : "استراحة طويلة (متوقفة مؤقتاً)";
+                statusText = isRunning ? "استراحة طويلة" : "استراحة طويلة متوقفة";
             }
         }
         String headerTitle = statusText;
@@ -1001,6 +1069,8 @@ public class TimerService extends Service {
             b.setPriority(Notification.PRIORITY_HIGH);
             b.addAction(isRunning ? R.drawable.ic_pause : R.drawable.ic_play,
                         isRunning ? "إيقاف مؤقت" : "متابعة", piToggle);
+            // زر في المنتصف: يخفي الإشعار، ويعود عند فتح التطبيق
+            b.addAction(R.drawable.ic_close_white, "إخفاء الإشعار", piHide);
             // زر مكبر الصوت: يوقف/يشغّل صوت الأجواء (أثناء المذاكرة أو التركيز الحر مع صوت مختار)
             boolean isStudyPhase = isFree || (prefs != null && prefs.getInt("phase", 0) == 0);
             boolean hasAmbient = prefs != null && !prefs.getString("ambient_sound_key", "").isEmpty();
