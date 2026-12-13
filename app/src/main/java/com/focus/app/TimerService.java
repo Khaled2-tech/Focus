@@ -37,6 +37,7 @@ public class TimerService extends Service {
     public static final String ACTION_HIDE_NOTIFICATION = "com.focus.app.ACTION_HIDE_NOTIFICATION";
     public static final String ACTION_WAKE_CHECK = "com.focus.app.ACTION_WAKE_CHECK";
     public static final String ACTION_DISMISS_BREAK_END = "com.focus.app.ACTION_DISMISS_BREAK_END";
+    public static final String ACTION_TOGGLE_AMBIENT = "com.focus.app.ACTION_TOGGLE_AMBIENT";
     private static final int NOTIF_BREAK_END = 12;
     private long scheduledWakeAt = 0L;
 
@@ -115,6 +116,12 @@ public class TimerService extends Service {
             String act = intent.getAction();
             if (ACTION_DISMISS_BREAK_END.equals(act)) {
                 cancelBreakEndedNotification();
+                return START_STICKY;
+            } else if (ACTION_TOGGLE_AMBIENT.equals(act)) {
+                boolean on = prefs.getBoolean("ambient_play_enabled", false);
+                prefs.edit().putBoolean("ambient_play_enabled", !on).apply();
+                syncAmbientPlayback();
+                refreshTimerNotificationNow();
                 return START_STICKY;
             } else if (ACTION_HIDE_NOTIFICATION.equals(act)) {
                 prefs.edit().putBoolean("notif_hidden", true).apply();
@@ -358,24 +365,8 @@ public class TimerService extends Service {
             hideI.setAction(ACTION_DISMISS_BREAK_END);
             PendingIntent piHide = PendingIntent.getService(this, 132, hideI, piFlags);
 
-            String title = "Focus • " + (endedPhase == 1 ? "انتهت الاستراحة القصيرة" : "انتهت الاستراحة الطويلة");
+            String title = (endedPhase == 1 ? "انتهت الاستراحة القصيرة" : "انتهت الاستراحة الطويلة");
 
-            RemoteViews views = new RemoteViews(getPackageName(), R.layout.notification_timer);
-            views.setTextViewText(R.id.notif_phase_title, title);
-            views.setTextViewText(R.id.notif_countdown, clock(studyMs));
-            views.setTextViewText(R.id.notif_action_text, "بدء المذاكرة");
-            views.setImageViewResource(R.id.notif_action_icon, R.drawable.ic_play);
-            views.setImageViewResource(R.id.notif_logo, R.drawable.ic_focus_logo);
-            views.setOnClickPendingIntent(R.id.notif_action_btn, piStart);
-            views.setOnClickPendingIntent(R.id.notif_action_text, piStart);
-            views.setOnClickPendingIntent(R.id.notif_action_icon, piStart);
-            views.setOnClickPendingIntent(R.id.notif_hide_btn, piHide);
-            views.setOnClickPendingIntent(R.id.notif_hide_text, piHide);
-            views.setOnClickPendingIntent(R.id.notif_hide_icon, piHide);
-            views.setOnClickPendingIntent(R.id.notif_phase_title, piOpen);
-            views.setOnClickPendingIntent(R.id.notif_countdown, piOpen);
-            views.setOnClickPendingIntent(R.id.notif_logo, piOpen);
-            views.setOnClickPendingIntent(R.id.notif_root, piOpen);
 
             Notification.Builder b = Build.VERSION.SDK_INT >= 26
                     ? new Notification.Builder(this, CHANNEL_TIMER)
@@ -384,19 +375,12 @@ public class TimerService extends Service {
              .setContentTitle(title)
              .setContentText("حان وقت العودة إلى المذاكرة")
              .setContentIntent(piOpen)
-             .setOngoing(true)
+             .setDeleteIntent(piHide)
              .setOnlyAlertOnce(true);
             if (Build.VERSION.SDK_INT >= 21) b.setVisibility(Notification.VISIBILITY_PUBLIC);
             if (Build.VERSION.SDK_INT >= 16) {
                 b.setPriority(Notification.PRIORITY_HIGH);
                 b.addAction(R.drawable.ic_play, "بدء المذاكرة", piStart);
-                b.addAction(R.drawable.ic_close_white, "إخفاء الإشعار", piHide);
-            }
-            if (Build.VERSION.SDK_INT >= 24) {
-                b.setCustomContentView(views);
-                b.setCustomBigContentView(views);
-            } else {
-                b.setContent(views);
             }
             NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
             if (nm != null) nm.notify(NOTIF_BREAK_END, b.build());
@@ -473,19 +457,7 @@ public class TimerService extends Service {
             action1Icon = R.drawable.ic_play;
         }
 
-        RemoteViews views = new RemoteViews(getPackageName(), R.layout.notification_completion);
-        views.setTextViewText(R.id.notif_comp_title, title);
-        views.setTextViewText(R.id.notif_comp_text, text);
-        views.setTextViewText(R.id.notif_comp_text1, action1Text);
-        views.setImageViewResource(R.id.notif_comp_icon1, action1Icon);
-        views.setTextViewText(R.id.notif_comp_text2, "إيقاف");
-        views.setImageViewResource(R.id.notif_comp_icon2, R.drawable.ic_close_white);
 
-        views.setOnClickPendingIntent(R.id.notif_comp_action1, piAction1);
-        views.setOnClickPendingIntent(R.id.notif_comp_action2, piStop);
-        views.setOnClickPendingIntent(R.id.notif_comp_title, contentPending);
-        views.setOnClickPendingIntent(R.id.notif_comp_text, contentPending);
-        views.setOnClickPendingIntent(R.id.notif_comp_root, contentPending);
 
         Notification.Builder b;
         if (Build.VERSION.SDK_INT >= 26) {
@@ -502,16 +474,6 @@ public class TimerService extends Service {
          .setAutoCancel(true)
          .setOnlyAlertOnce(true);
 
-        try {
-            Bitmap logoBmp = BitmapFactory.decodeResource(getResources(), R.drawable.ic_focus_logo);
-            if (logoBmp != null) {
-                if (Build.VERSION.SDK_INT >= 23) {
-                    b.setLargeIcon(Icon.createWithBitmap(logoBmp));
-                } else {
-                    b.setLargeIcon(logoBmp);
-                }
-            }
-        } catch (Exception ignored) {}
 
         if (Build.VERSION.SDK_INT >= 21) {
             b.setCategory(Notification.CATEGORY_ALARM);
@@ -523,12 +485,6 @@ public class TimerService extends Service {
             b.addAction(R.drawable.ic_close_white, "إيقاف", piStop);
         }
 
-        if (Build.VERSION.SDK_INT >= 24) {
-            b.setCustomContentView(views);
-            b.setCustomBigContentView(views);
-        } else {
-            b.setContent(views);
-        }
 
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         if (nm != null) {
@@ -965,6 +921,23 @@ public class TimerService extends Service {
         } catch (Exception ignored) {}
     }
 
+    /** Rebuilds the timer notification for the current state (used after the ambient toggle). */
+    private void refreshTimerNotificationNow() {
+        if (prefs == null) return;
+        boolean run = prefs.getBoolean("running", false);
+        boolean isFree = "free".equals(prefs.getString("timer_mode", "pomodoro"));
+        long now = System.currentTimeMillis();
+        String text;
+        if (isFree) {
+            long el = run ? Math.max(0, now - prefs.getLong("free_start_at", now)) : prefs.getLong("free_elapsed_ms", 0L);
+            text = formatFreeTime(el);
+        } else {
+            long left = run ? Math.max(0, prefs.getLong("end_at", now) - now) : prefs.getLong("remaining_ms", 0L);
+            text = clock(left);
+        }
+        updateTimerNotification(text, run);
+    }
+
     private void updateTimerNotification(String countdownStr, boolean isRunning) {
         if (isNotificationHidden()) { scheduleWakeCheck(); return; }
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
@@ -998,29 +971,13 @@ public class TimerService extends Service {
                 statusText = isRunning ? "استراحة طويلة جارية" : "استراحة طويلة (متوقفة مؤقتاً)";
             }
         }
-        String headerTitle = "Focus • " + statusText;
+        String headerTitle = statusText;
 
-        RemoteViews views = new RemoteViews(getPackageName(), R.layout.notification_timer);
-        views.setTextViewText(R.id.notif_phase_title, headerTitle);
-        views.setTextViewText(R.id.notif_countdown, countdownStr);
-        views.setTextViewText(R.id.notif_action_text, isRunning ? "إيقاف مؤقت" : "متابعة");
-        views.setImageViewResource(R.id.notif_action_icon, isRunning ? R.drawable.ic_pause : R.drawable.ic_play);
-        views.setImageViewResource(R.id.notif_logo, R.drawable.ic_focus_logo);
 
-        views.setOnClickPendingIntent(R.id.notif_action_btn, piToggle);
-        views.setOnClickPendingIntent(R.id.notif_action_text, piToggle);
-        views.setOnClickPendingIntent(R.id.notif_action_icon, piToggle);
-        views.setOnClickPendingIntent(R.id.notif_phase_title, piOpen);
-        views.setOnClickPendingIntent(R.id.notif_countdown, piOpen);
-        views.setOnClickPendingIntent(R.id.notif_logo, piOpen);
-        views.setOnClickPendingIntent(R.id.notif_root, piOpen);
 
         Intent hideIntent = new Intent(this, TimerService.class);
         hideIntent.setAction(ACTION_HIDE_NOTIFICATION);
         PendingIntent piHide = PendingIntent.getService(this, 4, hideIntent, piFlags);
-        views.setOnClickPendingIntent(R.id.notif_hide_btn, piHide);
-        views.setOnClickPendingIntent(R.id.notif_hide_text, piHide);
-        views.setOnClickPendingIntent(R.id.notif_hide_icon, piHide);
 
         Notification.Builder b;
         if (Build.VERSION.SDK_INT >= 26) {
@@ -1036,16 +993,6 @@ public class TimerService extends Service {
          .setOngoing(true)
          .setOnlyAlertOnce(true);
 
-        try {
-            Bitmap logoBmp = BitmapFactory.decodeResource(getResources(), R.drawable.ic_focus_logo);
-            if (logoBmp != null) {
-                if (Build.VERSION.SDK_INT >= 23) {
-                    b.setLargeIcon(Icon.createWithBitmap(logoBmp));
-                } else {
-                    b.setLargeIcon(logoBmp);
-                }
-            }
-        } catch (Exception ignored) {}
 
         if (Build.VERSION.SDK_INT >= 21) {
             b.setVisibility(Notification.VISIBILITY_PUBLIC);
@@ -1054,15 +1001,19 @@ public class TimerService extends Service {
             b.setPriority(Notification.PRIORITY_HIGH);
             b.addAction(isRunning ? R.drawable.ic_pause : R.drawable.ic_play,
                         isRunning ? "إيقاف مؤقت" : "متابعة", piToggle);
-            b.addAction(R.drawable.ic_close_white, "إخفاء الإشعار", piHide);
+            // زر مكبر الصوت: يوقف/يشغّل صوت الأجواء (أثناء المذاكرة أو التركيز الحر مع صوت مختار)
+            boolean isStudyPhase = isFree || (prefs != null && prefs.getInt("phase", 0) == 0);
+            boolean hasAmbient = prefs != null && !prefs.getString("ambient_sound_key", "").isEmpty();
+            if (isStudyPhase && hasAmbient) {
+                boolean ambOn = prefs.getBoolean("ambient_play_enabled", false);
+                Intent ambI = new Intent(this, TimerService.class);
+                ambI.setAction(ACTION_TOGGLE_AMBIENT);
+                PendingIntent piAmb = PendingIntent.getService(this, 5, ambI, piFlags);
+                b.addAction(ambOn ? R.drawable.ic_volume_on : R.drawable.ic_volume_off,
+                        ambOn ? "إيقاف الأجواء" : "تشغيل الأجواء", piAmb);
+            }
         }
 
-        if (Build.VERSION.SDK_INT >= 24) {
-            b.setCustomContentView(views);
-            b.setCustomBigContentView(views);
-        } else {
-            b.setContent(views);
-        }
 
         if (Build.VERSION.SDK_INT >= 21) {
             b.setVisibility(Notification.VISIBILITY_PUBLIC);
