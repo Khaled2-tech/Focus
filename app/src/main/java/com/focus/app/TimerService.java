@@ -61,7 +61,7 @@ public class TimerService extends Service {
 
     private final SharedPreferences.OnSharedPreferenceChangeListener ambientPrefsListener = (shared, key) -> {
         if ("ambient_play_enabled".equals(key) || "ambient_sound_key".equals(key)
-                || "ambient_volume".equals(key) || "running".equals(key) || "phase".equals(key)
+                || "ambient_volume".equals(key) || (key != null && key.startsWith("ambient_vol_")) || "running".equals(key) || "phase".equals(key)
                 || "end_at".equals(key) || "timer_mode".equals(key)) {
             handler.post(this::syncAmbientPlayback);
         }
@@ -681,8 +681,10 @@ public class TimerService extends Service {
                 p = new SeamlessAmbientPlayer(this);
                 ambientPlayers.put(key, p);
             }
-            if (!p.isPlaying()) p.play(rawRes, volume);
-            else p.setVolume(volume);
+            // Volume chosen for this sound on the website (if any), otherwise the shared ambience volume
+            float v = prefs.getFloat("ambient_vol_" + key, volume);
+            if (!p.isPlaying()) p.play(rawRes, v);
+            else p.setVolume(v);
         }
         if (ambientPlayers.isEmpty()) {
             stopAmbientPlayback();

@@ -308,6 +308,41 @@ public class FocusWebServer extends NanoWSD {
         }
     }
 
+    private static final java.util.List<String> APP_AMBIENT_KEYS = java.util.Arrays.asList(
+            "rain", "light_rain", "heavy_rain", "light_rain_on_tent", "thunderstorm", "ocean", "waterfall",
+            "campfire", "fireplace", "wind", "birds_in_the_woods", "summer_night", "exam_hall");
+
+    private void applyWebAmbient(JSONObject payload) {
+        if (payload == null) return;
+        try {
+            SharedPreferences prefs = context.getSharedPreferences("focus_prefs", Context.MODE_PRIVATE);
+            JSONArray sel = payload.optJSONArray("selected");
+            JSONObject vols = payload.optJSONObject("volumes");
+            java.util.List<String> keys = new java.util.ArrayList<>();
+            if (sel != null) {
+                for (int i = 0; i < sel.length(); i++) {
+                    String k = sel.optString(i, "");
+                    if (APP_AMBIENT_KEYS.contains(k) && !keys.contains(k)) keys.add(k);
+                }
+            }
+            SharedPreferences.Editor ed = prefs.edit();
+            ed.putString("ambient_sound_key", android.text.TextUtils.join(",", keys));
+            if (vols != null) {
+                for (String k : APP_AMBIENT_KEYS) {
+                    if (vols.has(k)) {
+                        float v = (float) Math.max(0.0, Math.min(1.0, vols.optDouble(k, 0.5)));
+                        ed.putFloat("ambient_vol_" + k, v);
+                    }
+                }
+            }
+            // Picking a sound on the website turns the ambience on (like tapping it in the app)
+            if (!keys.isEmpty()) ed.putBoolean("ambient_play_enabled", true);
+            ed.apply();
+        } catch (Exception ex) {
+            Log.w(TAG, "Error applying web ambience", ex);
+        }
+    }
+
     void handleClientMessage(String jsonStr) {
         if (jsonStr == null || jsonStr.trim().isEmpty()) return;
         try {
@@ -318,6 +353,11 @@ public class FocusWebServer extends NanoWSD {
             // Session history is handled here (no timer change, no main thread needed)
             if ("REQUEST_HISTORY".equals(type)) {
                 for (FocusSocket s : activeSockets) sendHistory(s);
+                return;
+            }
+            // Ambience chosen on the website: same sounds + volumes on the phone, only for sounds the app has
+            if ("AMBIENT_SETTINGS".equals(type)) {
+                applyWebAmbient(payload);
                 return;
             }
             // Sessions made on the website stay on the tablet only

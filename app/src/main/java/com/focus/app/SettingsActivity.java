@@ -201,7 +201,7 @@ public class SettingsActivity extends Activity {
         try {
             MediaPlayer mp = MediaPlayer.create(this, item.rawRes);
             if (mp == null) return;
-            float vol = prefs.getFloat("ambient_volume", 0.70f);
+            float vol = prefs.getFloat("ambient_vol_" + item.key, prefs.getFloat("ambient_volume", 0.70f));
             mp.setVolume(vol, vol);
             mp.setLooping(true);
             mp.start();
@@ -440,8 +440,11 @@ public class SettingsActivity extends Activity {
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 if (fromUser) {
                     float vol = Math.max(0.01f, progress / 100f);
-                    prefs.edit().putInt("ambient_volume_percent", progress)
-                            .putFloat("ambient_volume", vol).apply();
+                    SharedPreferences.Editor ed = prefs.edit().putInt("ambient_volume_percent", progress)
+                            .putFloat("ambient_volume", vol);
+                    // The phone slider sets one level for every sound (clears the per-sound levels sent by the website)
+                    for (String k : prefs.getAll().keySet()) if (k.startsWith("ambient_vol_")) ed.remove(k);
+                    ed.apply();
                     for (MediaPlayer mp : previewAmbient.values()) {
                         try { mp.setVolume(vol, vol); } catch (Exception ignored) {}
                     }
@@ -825,7 +828,7 @@ public class SettingsActivity extends Activity {
         hp.bottomMargin = dp(4);
         box.addView(head, hp);
 
-        TextView sub = txt("اختر وقتًا لتنبيهك ببدء المذاكرة، وسيعمل صوت التنبيه في هذا الوقت كل يوم حتى توقفه أو لمدة 3 دقائق.", compact ? 12 : 13, "#C4B8FF", false);
+        TextView sub = txt("اختر وقتًا لتنبيهك ببدء المذاكرة.", compact ? 12 : 13, "#C4B8FF", false);
         sub.setGravity(Gravity.RIGHT);
         sub.setLineSpacing(dp(3), 1f);
         box.addView(sub, lp(-1, -2));
