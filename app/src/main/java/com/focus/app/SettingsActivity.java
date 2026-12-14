@@ -683,6 +683,9 @@ public class SettingsActivity extends Activity {
 
         renderThemes();
 
+        // 4.5 التذكير (قبل بطاقة الاتصال بالموقع)
+        buildReminderCard(page);
+
         // 5. الاتصال بالموقع (آخر بطاقة)
         buildSiteConnectionCard(page);
 
@@ -792,6 +795,128 @@ public class SettingsActivity extends Activity {
         });
 
         updateSiteConnectionState();
+    }
+
+    private static final int REQ_REMINDER_SOUND = 204;
+    private TextView reminderTimeText;
+    private TextView reminderSoundText;
+
+    /** "التذكير": daily study reminder at a chosen time with a device alarm sound. */
+    private void buildReminderCard(LinearLayout page) {
+        LinearLayout box = card(page);
+
+        // Header: switch on the left, title + alarm icon on the right (like the website card)
+        LinearLayout head = horizontal();
+        head.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        Switch sw = focusSwitch(ReminderScheduler.isEnabled(this));
+        head.addView(sw);
+        head.addView(new View(this), new LinearLayout.LayoutParams(0, 0, 1));
+        TextView title = txt("التذكير", compact ? 16 : 18, "#FFFFFF", true);
+        title.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        head.addView(title);
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(R.drawable.ic_alarm);
+        icon.setColorFilter(c("#A88BFF"));
+        LinearLayout.LayoutParams ip = lp(24, 24);
+        ip.leftMargin = dp(8);
+        head.addView(icon, ip);
+        LinearLayout.LayoutParams hp = lp(-1, 38);
+        hp.bottomMargin = dp(4);
+        box.addView(head, hp);
+
+        TextView sub = txt("اختر وقتًا لتنبيهك ببدء المذاكرة، وسيعمل صوت التنبيه في هذا الوقت كل يوم حتى توقفه أو لمدة 3 دقائق.", compact ? 12 : 13, "#C4B8FF", false);
+        sub.setGravity(Gravity.RIGHT);
+        sub.setLineSpacing(dp(3), 1f);
+        box.addView(sub, lp(-1, -2));
+
+        LinearLayout rows = vertical();
+        box.addView(rows, lp(-1, -2));
+
+        // Time
+        reminderTimeText = txt(ReminderScheduler.label(ReminderScheduler.hour(this), ReminderScheduler.minute(this)), 15, "#FFFFFF", true);
+        LinearLayout timeRow = reminderRow(rows, "وقت التذكير", "صباحًا أو مساءً", reminderTimeText);
+        timeRow.setOnClickListener(v -> {
+            android.app.TimePickerDialog d = new android.app.TimePickerDialog(this,
+                    android.R.style.Theme_Material_Dialog,
+                    (tp, h, m) -> {
+                        prefs.edit().putInt("reminder_hour", h).putInt("reminder_minute", m).apply();
+                        reminderTimeText.setText(ReminderScheduler.label(h, m));
+                        ReminderScheduler.schedule(this);
+                        if (ReminderScheduler.isEnabled(this))
+                            Toast.makeText(this, "سيذكّرك Focus يوميًا في " + ReminderScheduler.label(h, m), Toast.LENGTH_SHORT).show();
+                    }, ReminderScheduler.hour(this), ReminderScheduler.minute(this), false);
+            d.show();
+        });
+
+        // Sound (device alarm sounds)
+        reminderSoundText = txt(reminderSoundTitle(), 15, "#FFFFFF", true);
+        LinearLayout soundRow = reminderRow(rows, "صوت التنبيه", "اختر صوتًا من أصوات التنبيه في جهازك.", reminderSoundText);
+        soundRow.setOnClickListener(v -> {
+            Intent i = new Intent(android.media.RingtoneManager.ACTION_RINGTONE_PICKER);
+            i.putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TYPE, android.media.RingtoneManager.TYPE_ALARM);
+            i.putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TITLE, "صوت التذكير");
+            i.putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false);
+            i.putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true);
+            i.putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI, android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM));
+            i.putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, ReminderService.soundUri(this));
+            try { startActivityForResult(i, REQ_REMINDER_SOUND); }
+            catch (Exception e) { Toast.makeText(this, "تعذر فتح أصوات الجهاز", Toast.LENGTH_SHORT).show(); }
+        });
+
+        rows.setAlpha(ReminderScheduler.isEnabled(this) ? 1f : 0.5f);
+        sw.setOnCheckedChangeListener((v, checked) -> {
+            prefs.edit().putBoolean("reminder_enabled", checked).apply();
+            rows.setAlpha(checked ? 1f : 0.5f);
+            ReminderScheduler.schedule(this);
+            Toast.makeText(this, checked
+                    ? "سيذكّرك Focus يوميًا في " + ReminderScheduler.label(ReminderScheduler.hour(this), ReminderScheduler.minute(this))
+                    : "تم إيقاف التذكير", Toast.LENGTH_SHORT).show();
+        });
+    }
+
+    private LinearLayout reminderRow(LinearLayout parent, String label, String hint, TextView valueView) {
+        LinearLayout row = horizontal();
+        row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(14), dp(10), dp(14), dp(10));
+        row.setBackground(rounded(Color.argb(85, 81, 70, 216), 16, 1));
+
+        LinearLayout col = vertical();
+        TextView l = txt(label, compact ? 13 : 14, "#FFFFFF", true);
+        l.setGravity(Gravity.RIGHT);
+        col.addView(l, lp(-1, -2));
+        TextView h = txt(hint, compact ? 11 : 12, "#C4B8FF", false);
+        h.setGravity(Gravity.RIGHT);
+        LinearLayout.LayoutParams hp = lp(-1, -2);
+        hp.topMargin = dp(3);
+        col.addView(h, hp);
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+
+        valueView.setGravity(Gravity.CENTER);
+        valueView.setSingleLine(true);
+        valueView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        valueView.setMaxWidth(dp(150));
+        valueView.setPadding(dp(14), dp(7), dp(14), dp(7));
+        valueView.setBackground(rounded(Color.argb(70, 255, 255, 255), 14, 1));
+        LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(-2, -2);
+        vp.rightMargin = dp(10);
+        row.addView(valueView, vp);
+
+        LinearLayout.LayoutParams rp = lp(-1, -2);
+        rp.topMargin = dp(10);
+        parent.addView(row, rp);
+        return row;
+    }
+
+    private String reminderSoundTitle() {
+        try {
+            String s = prefs.getString("reminder_sound_uri", "");
+            if (s == null || s.isEmpty()) return "الافتراضي";
+            android.media.Ringtone r = android.media.RingtoneManager.getRingtone(this, Uri.parse(s));
+            String t = r != null ? r.getTitle(this) : null;
+            return t != null && !t.isEmpty() ? t : "صوت مختار";
+        } catch (Exception e) { return "صوت مختار"; }
     }
 
     private void updateSiteConnectionState() {
@@ -1052,8 +1177,20 @@ public class SettingsActivity extends Activity {
         row.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         row.setGravity(Gravity.CENTER_VERTICAL);
 
+        Switch sw = focusSwitch(prefs.getBoolean(key, true));
+        row.addView(sw);
+        View spacer = new View(this);
+        row.addView(spacer, new LinearLayout.LayoutParams(0, 0, 1));
+        TextView t = txt(label, compact ? 13 : 14, "#FFFFFF", false);
+        t.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        row.addView(t);
+        sw.setOnCheckedChangeListener((v, checked) -> prefs.edit().putBoolean(key, checked).apply());
+        parent.addView(row, lp(-1, 46));
+    }
+
+    private Switch focusSwitch(boolean checked) {
         Switch sw = new Switch(this);
-        sw.setChecked(prefs.getBoolean(key, true));
+        sw.setChecked(checked);
 
         // Same switch as the Focus website: 46x26 track, 20px white knob with 3px gap, #5146D8 when on
         int trackW = dp(46);
@@ -1094,14 +1231,7 @@ public class SettingsActivity extends Activity {
             sw.setTrackTintList(null);
         }
 
-        row.addView(sw);
-        View spacer = new View(this);
-        row.addView(spacer, new LinearLayout.LayoutParams(0, 0, 1));
-        TextView t = txt(label, compact ? 13 : 14, "#FFFFFF", false);
-        t.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-        row.addView(t);
-        sw.setOnCheckedChangeListener((v, checked) -> prefs.edit().putBoolean(key, checked).apply());
-        parent.addView(row, lp(-1, 46));
+        return sw;
     }
 
     private void renderThemes() {
@@ -1236,6 +1366,13 @@ public class SettingsActivity extends Activity {
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (resultCode != RESULT_OK || data == null) return;
+        if (requestCode == REQ_REMINDER_SOUND) {
+            Uri picked = data.getParcelableExtra(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI);
+            Uri def = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM);
+            prefs.edit().putString("reminder_sound_uri", picked == null || picked.equals(def) ? "" : picked.toString()).apply();
+            if (reminderSoundText != null) reminderSoundText.setText(reminderSoundTitle());
+            return;
+        }
         if (requestCode == 203) {
             Uri uri = data.getData();
             if (uri == null) return;

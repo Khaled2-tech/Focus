@@ -9,6 +9,7 @@ import android.os.Build;
 public class BootReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context context, Intent intent) {
         if (Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) {
+            ReminderScheduler.schedule(context);
             SharedPreferences p = context.getSharedPreferences("focus_prefs", Context.MODE_PRIVATE);
             if (p.getBoolean("running", false)) {
                 long left = p.getLong("end_at", 0L) - System.currentTimeMillis();
