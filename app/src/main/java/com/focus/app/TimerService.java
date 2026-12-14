@@ -1054,7 +1054,16 @@ public class TimerService extends Service {
                 statusText = isRunning ? "استراحة طويلة" : "استراحة طويلة متوقفة";
             }
         }
-        String headerTitle = statusText;
+        // Session icon like Flocus, shown on the right of the title (RTL):
+        // ⚡ study / free focus, ☕️ short break, 🛏️ long break
+        String sessionIcon;
+        if (isFree) {
+            sessionIcon = "⚡";
+        } else {
+            int ph = prefs != null ? prefs.getInt("phase", 0) : 0;
+            sessionIcon = ph == 0 ? "⚡" : (ph == 1 ? "☕️" : "🛏️");
+        }
+        String headerTitle = sessionIcon + " " + statusText;
 
 
 
