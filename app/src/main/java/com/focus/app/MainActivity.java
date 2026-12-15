@@ -45,7 +45,8 @@ import java.util.Locale;
 
 public class MainActivity extends Activity {
     private SharedPreferences prefs;
-    private TextView phaseText, timerText, totalText, sessionsText;
+    private TextView phaseText, timerText, totalText, sessionsText, cyclesText;
+    private View topSpacer, bottomSpacer;
     private ImageView phaseIcon;
     private Button startButton;
     private TimerRing timerRing;
@@ -99,7 +100,7 @@ public class MainActivity extends Activity {
     private final SharedPreferences.OnSharedPreferenceChangeListener listener = (shared, key) -> {
         if (key == null) return;
         if (key.equals("selected_theme") || key.equals("custom_background_uri")) runOnUiThread(this::loadWallpaper);
-        if (key.equals("phase") || key.equals("running") || key.equals("completed_sessions")
+        if (key.equals("phase") || key.equals("running") || key.equals("completed_sessions") || key.equals("completed_cycles")
                 || key.equals("remaining_ms") || key.equals("session_duration_ms") || key.equals("end_at")
                 || key.equals("long_after") || key.equals("timer_mode") || key.equals("free_start_at")
                 || key.equals("free_elapsed_ms")) {
@@ -331,10 +332,11 @@ public class MainActivity extends Activity {
         android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
         int heightDp = Math.round(dm.heightPixels / dm.density);
         compact = dm.widthPixels <= 720 || heightDp <= 700;
-        jakartaBold = loadFont("PlusJakartaSans-Bold.ttf", Typeface.DEFAULT_BOLD);
-        jakartaSemi = loadFont("PlusJakartaSans-SemiBold.ttf", Typeface.DEFAULT);
-        cairoMedium = loadFont("Cairo-Medium.ttf", Typeface.DEFAULT);
-        cairoSemi = loadFont("Cairo-SemiBold.ttf", Typeface.DEFAULT_BOLD);
+        // Same fonts as the website: Archivo (wide, heavy) for digits and the name, Tajawal for Arabic text
+        jakartaBold = loadFont("Archivo-ExtraBold.ttf", Typeface.DEFAULT_BOLD);
+        jakartaSemi = loadFont("Archivo-SemiBold.ttf", Typeface.DEFAULT);
+        cairoMedium = loadFont("Tajawal-Medium.ttf", Typeface.DEFAULT);
+        cairoSemi = loadFont("Tajawal-Bold.ttf", Typeface.DEFAULT_BOLD);
 
         FrameLayout root = new FrameLayout(this);
         wallpaper = new ImageView(this);
@@ -377,6 +379,9 @@ public class MainActivity extends Activity {
         settingsBtn.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
         header.addView(settingsBtn, new LinearLayout.LayoutParams(dp(48), dp(48)));
         page.addView(header);
+        // Free focus: these two spacers grow so the timer card sits in the middle of the screen
+        topSpacer = new View(this);
+        page.addView(topSpacer, new LinearLayout.LayoutParams(-1, 0, 0));
         applyTopBarContrast(Color.parseColor("#140F27"));
 
         timerPanel = new LinearLayout(this);
@@ -434,6 +439,7 @@ public class MainActivity extends Activity {
         center.setGravity(Gravity.CENTER);
         timerText = label("25:00", compact ? 36 : 42, "#FFFFFF");
         timerText.setTypeface(jakartaBold);
+        if (Build.VERSION.SDK_INT >= 21) timerText.setLetterSpacing(-0.03f);
         center.addView(timerText);
         totalText = label("من 25:00", compact ? 13 : 14, "#F5F2FF");
         totalText.setTypeface(cairoMedium);
@@ -550,10 +556,23 @@ public class MainActivity extends Activity {
         botp.topMargin = dp(compact ? 14 : 18);
         botp.bottomMargin = dp(compact ? 14 : 20);
         page.addView(bottom, botp);
+        bottomSpacer = new View(this);
+        page.addView(bottomSpacer, new LinearLayout.LayoutParams(-1, 0, 0));
+        LinearLayout sessionsHeader = new LinearLayout(this);
+        sessionsHeader.setOrientation(LinearLayout.HORIZONTAL);
+        sessionsHeader.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        sessionsHeader.setGravity(Gravity.CENTER_VERTICAL);
         sessionsText = label("جلسات المذاكرة", compact ? 15 : 17, "#FFFFFF");
         sessionsText.setTypeface(cairoSemi);
         sessionsText.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-        bottom.addView(sessionsText, new LinearLayout.LayoutParams(-1, -2));
+        sessionsHeader.addView(sessionsText, new LinearLayout.LayoutParams(0, -2, 1));
+        // Opposite "جلسات المذاكرة": how many full cycles (study sessions before the long break) are done
+        cyclesText = label("", compact ? 12 : 13, "#E9E3FF");
+        cyclesText.setTypeface(cairoMedium);
+        cyclesText.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
+        cyclesText.setVisibility(View.GONE);
+        sessionsHeader.addView(cyclesText, new LinearLayout.LayoutParams(-2, -2));
+        bottom.addView(sessionsHeader, new LinearLayout.LayoutParams(-1, -2));
         progressDots = new LinearLayout(this);
         progressDots.setGravity(Gravity.CENTER);
         progressDots.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
@@ -850,6 +869,7 @@ public class MainActivity extends Activity {
         if (prefs != null) {
             prefs.edit()
                     .putInt("completed_sessions", 0)
+                    .putInt("completed_cycles", 0)
                     .putLong("remaining_ms", d)
                     .putLong("session_duration_ms", d)
                     .putBoolean("running", false)
@@ -875,6 +895,19 @@ public class MainActivity extends Activity {
         }
         stopTicker();
     }
+    private void setFreeCentered(boolean center) {
+        float w = center ? 1f : 0f;
+        for (View v : new View[]{topSpacer, bottomSpacer}) {
+            if (v == null) continue;
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) v.getLayoutParams();
+            if (lp.weight != w) { lp.weight = w; v.setLayoutParams(lp); }
+        }
+        if (timerPanel != null) {
+            LinearLayout.LayoutParams tp = (LinearLayout.LayoutParams) timerPanel.getLayoutParams();
+            int top = center ? 0 : dp(compact ? 16 : 22);
+            if (tp.topMargin != top) { tp.topMargin = top; timerPanel.setLayoutParams(tp); }
+        }
+    }
     private boolean inSync;
     private void sync() {
         if (inSync || phaseText == null || prefs == null) return;
@@ -891,6 +924,7 @@ public class MainActivity extends Activity {
                 if (totalText != null) totalText.setVisibility(View.GONE);
                 if (controls != null) controls.setVisibility(View.GONE);
                 if (sessionsCard != null) sessionsCard.setVisibility(View.GONE);
+                setFreeCentered(true);
 
                 long now = System.currentTimeMillis();
                 long elapsed = running ? Math.max(0, now - prefs.getLong("free_start_at", now)) : prefs.getLong("free_elapsed_ms", 0L);
@@ -908,6 +942,7 @@ public class MainActivity extends Activity {
             if (totalText != null) totalText.setVisibility(View.VISIBLE);
             if (controls != null) controls.setVisibility(View.VISIBLE);
             if (sessionsCard != null) sessionsCard.setVisibility(View.VISIBLE);
+            setFreeCentered(false);
 
             long d = sessionDuration();
             long left = running ? Math.max(0, prefs.getLong("end_at", System.currentTimeMillis()) - System.currentTimeMillis()) : prefs.getLong("remaining_ms", d);
@@ -934,11 +969,21 @@ public class MainActivity extends Activity {
         boolean isFree = "free".equals(prefs.getString("timer_mode", "pomodoro"));
         boolean isStudy = isFree || prefs.getInt("phase", 0) == 0;
         boolean hasSound = !prefs.getString("ambient_sound_key", "").isEmpty();
-        boolean show = prefs.getBoolean("running", false) && isStudy && hasSound;
+        // The sound button next to "ابدأ" is not shown (ambience is controlled from settings / the notification)
+        boolean show = false;
         ambientBtn.setVisibility(show ? View.VISIBLE : View.GONE);
         boolean on = prefs.getBoolean("ambient_play_enabled", false);
         ambientIcon.setImageResource(on ? R.drawable.ic_volume_on : R.drawable.ic_volume_off);
         ambientBtn.setContentDescription(on ? "إيقاف صوت الأجواء" : "تشغيل صوت الأجواء");
+    }
+    /** Arabic number agreement: 1 دورة واحدة مكتملة, 2 دورتان مكتملتان, 3-10 دورات مكتملة, 11+ دورة مكتملة. */
+    static String cyclesLabel(int n) {
+        if (n <= 0) return "";
+        if (n == 1) return "دورة واحدة مكتملة";
+        if (n == 2) return "دورتان مكتملتان";
+        int r = n % 100;
+        if (r >= 3 && r <= 10) return n + " دورات مكتملة";
+        return n + " دورة مكتملة";
     }
     private void render(long ms) { timerText.setText(clock(ms)); }
     private String clock(long ms) {
@@ -986,6 +1031,11 @@ public class MainActivity extends Activity {
         int total = Math.max(1, Math.min(12, prefs.getInt("long_after", 4)));
         int done = prefs.getInt("completed_sessions", 0) % total;
         sessionsText.setText("جلسات المذاكرة");
+        if (cyclesText != null) {
+            int cycles = prefs.getInt("completed_cycles", 0);
+            cyclesText.setText(cyclesLabel(cycles));
+            cyclesText.setVisibility(cycles > 0 ? View.VISIBLE : View.GONE);
+        }
         for (int i = 0; i < total; i++) {
             View dot = new View(this);
             dot.setBackground(shape(i < done ? Color.parseColor("#9B57C2") : Color.argb(120, 204, 182, 228), 6));

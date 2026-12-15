@@ -88,9 +88,9 @@ public class SessionAlertActivity extends Activity {
     }
 
     private void buildUi() {
-        Typeface jakartaBold = loadFont("PlusJakartaSans-Bold.ttf", Typeface.DEFAULT_BOLD);
-        Typeface cairoBold = loadFont("Cairo-SemiBold.ttf", Typeface.DEFAULT_BOLD);
-        Typeface cairoMedium = loadFont("Cairo-Medium.ttf", Typeface.DEFAULT);
+        Typeface jakartaBold = loadFont("Archivo-ExtraBold.ttf", Typeface.DEFAULT_BOLD);
+        Typeface cairoBold = loadFont("Tajawal-Bold.ttf", Typeface.DEFAULT_BOLD);
+        Typeface cairoMedium = loadFont("Tajawal-Medium.ttf", Typeface.DEFAULT);
 
         FrameLayout root = new FrameLayout(this);
         GradientDrawable bgGradient = new GradientDrawable(

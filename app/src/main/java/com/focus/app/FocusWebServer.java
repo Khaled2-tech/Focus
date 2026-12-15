@@ -47,6 +47,129 @@ public class FocusWebServer extends NanoWSD {
         super(PORT);
         this.context = context.getApplicationContext();
         this.listener = listener;
+        prefs().registerOnSharedPreferenceChangeListener(prefsListener);
+        mainHandler.postDelayed(keepAlive, 4000);
+    }
+
+    private SharedPreferences prefs() { return context.getSharedPreferences("focus_prefs", Context.MODE_PRIVATE); }
+
+    @Override
+    public void stop() {
+        try { prefs().unregisterOnSharedPreferenceChangeListener(prefsListener); } catch (Exception ignored) {}
+        mainHandler.removeCallbacks(keepAlive);
+        mainHandler.removeCallbacks(ambientBroadcast);
+        mainHandler.removeCallbacks(alertBroadcast);
+        super.stop();
+    }
+
+    /* ---------- keep the link open (a quiet socket must not look dead) ---------- */
+    private final Runnable keepAlive = new Runnable() {
+        @Override public void run() {
+            sendToAll(simpleMsg("PING", new JSONObject()));
+            mainHandler.postDelayed(this, 4000);
+        }
+    };
+
+    private String simpleMsg(String type, JSONObject payload) {
+        try {
+            JSONObject msg = new JSONObject();
+            msg.put("type", type);
+            msg.put("payload", payload);
+            msg.put("timestamp", System.currentTimeMillis());
+            msg.put("serverNow", System.currentTimeMillis());
+            return msg.toString();
+        } catch (Exception e) { return null; }
+    }
+
+    /** All frames leave from one background thread, in order (never from the main thread). */
+    private void sendToAll(String str) {
+        if (str == null) return;
+        sendExecutor.execute(() -> {
+            for (FocusSocket s : activeSockets) {
+                if (s.isOpen()) {
+                    try { s.send(str); } catch (Exception e) { Log.w(TAG, "send failed", e); }
+                }
+            }
+        });
+    }
+
+    private void sendToOne(FocusSocket socket, String str) {
+        if (str == null) return;
+        sendExecutor.execute(() -> {
+            try { if (socket.isOpen()) socket.send(str); } catch (Exception e) { Log.w(TAG, "send failed", e); }
+        });
+    }
+
+    /* ---------- ambience + alert sound shared with the website (the newest change wins) ---------- */
+    private volatile long suppressAmbientUntil = 0, suppressAlertUntil = 0;
+
+    private final SharedPreferences.OnSharedPreferenceChangeListener prefsListener = (sp, key) -> {
+        if (key == null) return;
+        long now = System.currentTimeMillis();
+        if (key.equals("ambient_sound_key") || key.equals("ambient_play_enabled") || key.equals("ambient_volume")
+                || key.startsWith("ambient_vol_")) {
+            if (now < suppressAmbientUntil) return;            // this change came from the website
+            sp.edit().putLong("ambient_changed_at", now).apply();
+            mainHandler.removeCallbacks(ambientBroadcast);
+            mainHandler.postDelayed(ambientBroadcast, 120);
+        } else if (key.equals("alert_sound_key") || key.equals("alert_volume_percent") || key.equals("alert_device_uri")) {
+            if (now < suppressAlertUntil) return;
+            sp.edit().putLong("alert_changed_at", now).apply();
+            mainHandler.removeCallbacks(alertBroadcast);
+            mainHandler.postDelayed(alertBroadcast, 120);
+        }
+    };
+    private final Runnable ambientBroadcast = () -> sendToAll(ambientStateMsg());
+    private final Runnable alertBroadcast = () -> sendToAll(alertStateMsg());
+
+    private String ambientStateMsg() {
+        try {
+            SharedPreferences p = prefs();
+            JSONObject o = new JSONObject();
+            JSONArray sel = new JSONArray();
+            String raw = p.getString("ambient_sound_key", "");
+            if (raw != null) for (String k : raw.split(",")) { k = k.trim(); if (APP_AMBIENT_KEYS.contains(k)) sel.put(k); }
+            JSONObject vols = new JSONObject();
+            float shared = p.getFloat("ambient_volume", 0.70f);
+            for (String k : APP_AMBIENT_KEYS) vols.put(k, (double) p.getFloat("ambient_vol_" + k, shared));
+            o.put("selected", sel);
+            o.put("volumes", vols);
+            o.put("keys", new JSONArray(APP_AMBIENT_KEYS));
+            o.put("enabled", p.getBoolean("ambient_play_enabled", false));
+            o.put("changedAt", p.getLong("ambient_changed_at", 0L));
+            return simpleMsg("AMBIENT_STATE", o);
+        } catch (Exception e) { return null; }
+    }
+
+    private String alertStateMsg() {
+        try {
+            SharedPreferences p = prefs();
+            JSONObject o = new JSONObject();
+            o.put("key", p.getString("alert_sound_key", "sparkle"));
+            o.put("volume", p.getInt("alert_volume_percent", 80));
+            o.put("changedAt", p.getLong("alert_changed_at", 0L));
+            return simpleMsg("ALERT_STATE", o);
+        } catch (Exception e) { return null; }
+    }
+
+    private static final java.util.List<String> ALERT_KEYS = java.util.Arrays.asList(
+            "sparkle", "train_arrival", "commuter_jingle", "game_show", "chime", "piano", "success", "none");
+
+    /** Alert sound picked on the website (only if it is newer than the phone's last change). */
+    private void applyWebAlert(JSONObject o) {
+        if (o == null) return;
+        SharedPreferences p = prefs();
+        long at = o.optLong("changedAt", System.currentTimeMillis());
+        if (at <= p.getLong("alert_changed_at", 0L)) { sendToAll(alertStateMsg()); return; }
+        suppressAlertUntil = System.currentTimeMillis() + 600;
+        SharedPreferences.Editor ed = p.edit().putLong("alert_changed_at", at);
+        String key = o.optString("key", "");
+        if (ALERT_KEYS.contains(key)) ed.putString("alert_sound_key", key);
+        if (o.has("volume")) {
+            int v = Math.max(0, Math.min(100, o.optInt("volume", 80)));
+            ed.putInt("alert_volume_percent", v).putFloat("alert_volume", v / 100f);
+        }
+        ed.apply();
     }
 
     @Override
@@ -149,6 +272,8 @@ public class FocusWebServer extends NanoWSD {
             }
         }
         sendHistory(socket);
+        sendToOne(socket, ambientStateMsg());
+        sendToOne(socket, alertStateMsg());
     }
 
     /** Full session history (phone + tablet) for the Overview page. */
@@ -207,21 +332,7 @@ public class FocusWebServer extends NanoWSD {
             payload.put("settings", readSettings());
             payload.put("completed", readCompleted());
 
-            JSONObject msg = new JSONObject();
-            msg.put("type", "SYNC_STATE");
-            msg.put("payload", payload);
-            msg.put("timestamp", System.currentTimeMillis());
-
-            String jsonStr = msg.toString();
-            for (FocusSocket socket : activeSockets) {
-                if (socket.isOpen()) {
-                    try {
-                        socket.send(jsonStr);
-                    } catch (Exception e) {
-                        Log.w(TAG, "Failed to send frame to socket", e);
-                    }
-                }
-            }
+            sendToAll(simpleMsg("SYNC_STATE", payload));
         } catch (Exception e) {
             Log.w(TAG, "Error broadcasting state", e);
         }
@@ -231,13 +342,7 @@ public class FocusWebServer extends NanoWSD {
         try {
             if (!payload.has("settings")) payload.put("settings", readSettings());
             if (!payload.has("completed")) payload.put("completed", readCompleted());
-            JSONObject msg = new JSONObject();
-            msg.put("type", "SYNC_STATE");
-            msg.put("payload", payload);
-            msg.put("timestamp", System.currentTimeMillis());
-            if (socket.isOpen()) {
-                socket.send(msg.toString());
-            }
+            sendToOne(socket, simpleMsg("SYNC_STATE", payload));
         } catch (Exception e) {
             Log.w(TAG, "Error sending state to socket", e);
         }
@@ -316,6 +421,13 @@ public class FocusWebServer extends NanoWSD {
         if (payload == null) return;
         try {
             SharedPreferences prefs = context.getSharedPreferences("focus_prefs", Context.MODE_PRIVATE);
+            long at = payload.optLong("changedAt", System.currentTimeMillis());
+            if (at <= prefs.getLong("ambient_changed_at", 0L)) {
+                // The phone changed it more recently: the website takes the phone's state
+                sendToAll(ambientStateMsg());
+                return;
+            }
+            suppressAmbientUntil = System.currentTimeMillis() + 600;
             JSONArray sel = payload.optJSONArray("selected");
             JSONObject vols = payload.optJSONObject("volumes");
             java.util.List<String> keys = new java.util.ArrayList<>();
@@ -326,6 +438,7 @@ public class FocusWebServer extends NanoWSD {
                 }
             }
             SharedPreferences.Editor ed = prefs.edit();
+            ed.putLong("ambient_changed_at", at);
             ed.putString("ambient_sound_key", android.text.TextUtils.join(",", keys));
             if (vols != null) {
                 for (String k : APP_AMBIENT_KEYS) {
@@ -335,15 +448,16 @@ public class FocusWebServer extends NanoWSD {
                     }
                 }
             }
-            // Picking a sound on the website turns the ambience on (like tapping it in the app)
-            if (!keys.isEmpty()) ed.putBoolean("ambient_play_enabled", true);
+            // Play / stop pressed on the website = play / stop on the phone
+            if (payload.has("enabled")) ed.putBoolean("ambient_play_enabled", payload.optBoolean("enabled") && !keys.isEmpty());
+            else if (!keys.isEmpty()) ed.putBoolean("ambient_play_enabled", true);
             ed.apply();
         } catch (Exception ex) {
             Log.w(TAG, "Error applying web ambience", ex);
         }
     }
 
-    void handleClientMessage(String jsonStr) {
+    void handleClientMessage(FocusSocket from, String jsonStr) {
         if (jsonStr == null || jsonStr.trim().isEmpty()) return;
         try {
             JSONObject msg = new JSONObject(jsonStr);
@@ -360,6 +474,15 @@ public class FocusWebServer extends NanoWSD {
                 applyWebAmbient(payload);
                 return;
             }
+            if ("ALERT_SETTINGS".equals(type)) {
+                applyWebAlert(payload);
+                return;
+            }
+            if ("PING".equals(type)) {
+                if (from != null) sendToOne(from, simpleMsg("PONG", new JSONObject()));
+                return;
+            }
+            if ("PONG".equals(type)) return;
             // Sessions made on the website stay on the tablet only
             if ("UPLOAD_SESSIONS".equals(type)) return;
             // The tablet saved these phone sessions for good; the phone may clear them when its log is full
@@ -448,7 +571,7 @@ public class FocusWebServer extends NanoWSD {
 
         @Override
         protected void onMessage(NanoWSD.WebSocketFrame message) {
-            server.handleClientMessage(message.getTextPayload());
+            server.handleClientMessage(this, message.getTextPayload());
         }
 
         @Override

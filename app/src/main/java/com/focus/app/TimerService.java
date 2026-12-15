@@ -89,7 +89,7 @@ public class TimerService extends Service {
                 long elapsed = Math.max(0, now - startAt);
                 updateTimerNotification(formatFreeTime(elapsed), true);
                 broadcastWebState();
-                handler.postDelayed(this, 1000);
+                handler.postDelayed(this, 1000 - (elapsed % 1000) + 5);
                 return;
             }
             long left = prefs.getLong("end_at", 0L) - System.currentTimeMillis();
@@ -100,7 +100,8 @@ public class TimerService extends Service {
             }
             updateTimerNotification(clock(left), true);
             broadcastWebState();
-            handler.postDelayed(this, 1000);
+            long toNext = left % 1000;
+            handler.postDelayed(this, (toNext == 0 ? 1000 : toNext) + 5);
         }
     };
 
@@ -314,6 +315,8 @@ public class TimerService extends Service {
         if (phase == 0) {
             completed += 1;
             next = completed % cycle == 0 ? 2 : 1;
+            // One full cycle = all the study sessions before the long break
+            if (next == 2) prefs.edit().putInt("completed_cycles", prefs.getInt("completed_cycles", 0) + 1).apply();
             advance = prefs.getBoolean("auto_short", true);
         } else if (phase == 1) {
             next = 0;
@@ -870,6 +873,13 @@ public class TimerService extends Service {
             int resId = rawResForSoundKey(soundKey);
             final float vol = prefs != null ? prefs.getFloat("alert_volume", 0.8f) : 0.8f;
 
+            if ("device".equals(soundKey)) {
+                // A tone picked from the phone's own sounds
+                String u = prefs.getString("alert_device_uri", "");
+                android.net.Uri uri = u.isEmpty() ? android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION) : android.net.Uri.parse(u);
+                try { alarmPlayer = MediaPlayer.create(getApplicationContext(), uri); } catch (Exception e) { alarmPlayer = null; }
+                if (alarmPlayer == null) alarmPlayer = MediaPlayer.create(getApplicationContext(), R.raw.sparkle);
+            } else
             alarmPlayer = MediaPlayer.create(getApplicationContext(), resId);
             if (alarmPlayer == null) {
                 stopAlarmOnly();
@@ -1023,6 +1033,14 @@ public class TimerService extends Service {
         updateTimerNotification(text, run);
     }
 
+    /** Nothing has run yet in the current session (app just opened): the button says "بدء". */
+    private boolean sessionNotStarted() {
+        if (prefs == null || prefs.getBoolean("running", false)) return false;
+        if ("free".equals(prefs.getString("timer_mode", "pomodoro"))) return prefs.getLong("free_elapsed_ms", 0L) <= 0;
+        long total = sessionDuration();
+        return prefs.getLong("remaining_ms", total) + 800 >= total;
+    }
+
     private void updateTimerNotification(String countdownStr, boolean isRunning) {
         if (isNotificationHidden()) { scheduleWakeCheck(); return; }
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
@@ -1093,11 +1111,13 @@ public class TimerService extends Service {
         }
         if (Build.VERSION.SDK_INT >= 16) {
             b.setPriority(Notification.PRIORITY_HIGH);
-            b.addAction(isRunning ? R.drawable.ic_pause : R.drawable.ic_play,
-                        isRunning ? "إيقاف مؤقت" : "متابعة", piToggle);
-            // زر في المنتصف: يخفي الإشعار، ويعود عند فتح التطبيق
-            b.addAction(R.drawable.ic_close_white, "إخفاء الإشعار", piHide);
-            // زر مكبر الصوت: يوقف/يشغّل صوت الأجواء (أثناء المذاكرة أو التركيز الحر مع صوت مختار)
+            java.util.List<Notification.Action> acts = new java.util.ArrayList<>();
+            // Right: متابعة / بدء / إيقاف مؤقت
+            acts.add(new Notification.Action(isRunning ? R.drawable.ic_pause : R.drawable.ic_play,
+                        isRunning ? "إيقاف مؤقت" : (sessionNotStarted() ? "بدء" : "متابعة"), piToggle));
+            // Middle: hides the notification (it comes back when the app is opened)
+            acts.add(new Notification.Action(R.drawable.ic_close_white, "إخفاء الإشعار", piHide));
+            // Left: music note (ambience on / off), no words
             boolean isStudyPhase = isFree || (prefs != null && prefs.getInt("phase", 0) == 0);
             boolean hasAmbient = prefs != null && !prefs.getString("ambient_sound_key", "").isEmpty();
             if (isStudyPhase && hasAmbient) {
@@ -1105,11 +1125,29 @@ public class TimerService extends Service {
                 Intent ambI = new Intent(this, TimerService.class);
                 ambI.setAction(ACTION_TOGGLE_AMBIENT);
                 PendingIntent piAmb = PendingIntent.getService(this, 5, ambI, piFlags);
-                b.addAction(ambOn ? R.drawable.ic_volume_on : R.drawable.ic_volume_off,
-                        ambOn ? "إيقاف الأجواء" : "تشغيل الأجواء", piAmb);
+                acts.add(new Notification.Action(R.drawable.ic_music, ambOn ? "🎵" : "🎵✕", piAmb));
             }
+            // Arabic phones lay buttons right-to-left; on an English phone add them in reverse so the order is the same
+            boolean ltr = Build.VERSION.SDK_INT >= 17
+                    && getResources().getConfiguration().getLayoutDirection() == android.view.View.LAYOUT_DIRECTION_LTR;
+            if (ltr) java.util.Collections.reverse(acts);
+            for (Notification.Action ac : acts) b.addAction(ac);
         }
 
+
+        if (Build.VERSION.SDK_INT >= 24) {
+            // Title row: the same ⚡ / ☕️ / 🛏️ picture as the website, on the right of the text
+            try {
+                RemoteViews rv = new RemoteViews(getPackageName(), R.layout.notification_timer_content);
+                int ph = prefs != null ? prefs.getInt("phase", 0) : 0;
+                int emoji = isFree || ph == 0 ? R.drawable.emoji_zap : (ph == 1 ? R.drawable.emoji_coffee : R.drawable.emoji_bed);
+                rv.setImageViewResource(R.id.notif_emoji, emoji);
+                rv.setTextViewText(R.id.notif_title, statusText);
+                rv.setTextViewText(R.id.notif_time, countdownStr);
+                b.setCustomContentView(rv);
+                b.setStyle(new Notification.DecoratedCustomViewStyle());
+            } catch (Exception ignored) {}
+        }
 
         if (Build.VERSION.SDK_INT >= 21) {
             b.setVisibility(Notification.VISIBILITY_PUBLIC);
@@ -1153,7 +1191,7 @@ public class TimerService extends Service {
                     @Override public void onActionSetMode(String mode) { handleWebSetMode(mode); }
                     @Override public JSONObject onRequestSyncState() { return getCurrentStateJson(); }
                 });
-                webServer.start();
+                webServer.start(20000, false);
                 FocusWebServer.setServerUp(true);
                 final FocusWebServer server = webServer;
                 SessionLog.setListener(added -> server.broadcastSessions(added));
@@ -1195,7 +1233,7 @@ public class TimerService extends Service {
                 String phaseStr = (p == 0) ? "study" : (p == 1 ? "short_break" : "long_break");
                 long total = sessionDuration();
                 long left = isRunning ? Math.max(0, prefs.getLong("end_at", now) - now) : prefs.getLong("remaining_ms", total);
-                webServer.broadcastState("pomodoro", phaseStr, Math.max(0, left / 1000), total / 1000, isRunning);
+                webServer.broadcastState("pomodoro", phaseStr, Math.max(0, (left + 999) / 1000), total / 1000, isRunning);
             }
         } catch (Exception ignored) {}
     }
@@ -1218,7 +1256,7 @@ public class TimerService extends Service {
                 payload.put("phase", (p == 0) ? "study" : (p == 1 ? "short_break" : "long_break"));
                 long total = sessionDuration();
                 long left = isRunning ? Math.max(0, prefs.getLong("end_at", now) - now) : prefs.getLong("remaining_ms", total);
-                payload.put("remainingSeconds", Math.max(0, left / 1000));
+                payload.put("remainingSeconds", Math.max(0, (left + 999) / 1000));
                 payload.put("totalSeconds", total / 1000);
             }
             payload.put("state", isRunning ? "running" : "paused");
@@ -1328,7 +1366,7 @@ public class TimerService extends Service {
                 SessionLog.record(this, "focus", Math.max(0, total - left) / 1000, true);
             }
             prefs.edit().putBoolean("running", false).putLong("remaining_ms", total)
-                    .putInt("completed_sessions", 0).apply();
+                    .putInt("completed_sessions", 0).putInt("completed_cycles", 0).apply();
             updateTimerNotification(clock(total), false);
         }
         broadcastWebState();
