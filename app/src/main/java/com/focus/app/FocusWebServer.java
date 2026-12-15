@@ -103,6 +103,8 @@ public class FocusWebServer extends NanoWSD {
     /* ---------- ambience + alert sound shared with the website (the newest change wins) ---------- */
     private volatile long suppressAmbientUntil = 0, suppressAlertUntil = 0;
 
+    private final Runnable ambientBroadcast = () -> sendToAll(ambientStateMsg());
+    private final Runnable alertBroadcast = () -> sendToAll(alertStateMsg());
     private final SharedPreferences.OnSharedPreferenceChangeListener prefsListener = (sp, key) -> {
         if (key == null) return;
         long now = System.currentTimeMillis();
@@ -119,8 +121,6 @@ public class FocusWebServer extends NanoWSD {
             mainHandler.postDelayed(alertBroadcast, 120);
         }
     };
-    private final Runnable ambientBroadcast = () -> sendToAll(ambientStateMsg());
-    private final Runnable alertBroadcast = () -> sendToAll(alertStateMsg());
 
     private String ambientStateMsg() {
         try {
