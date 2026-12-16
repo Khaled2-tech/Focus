@@ -1117,7 +1117,7 @@ public class TimerService extends Service {
                         isRunning ? "إيقاف مؤقت" : (sessionNotStarted() ? "بدء" : "متابعة"), piToggle));
             // Middle: hides the notification (it comes back when the app is opened)
             acts.add(new Notification.Action(R.drawable.ic_close_white, "إخفاء الإشعار", piHide));
-            // Left: music note (ambience on / off), no words
+            // Left: speaker (ambience on / off), no words
             boolean isStudyPhase = isFree || (prefs != null && prefs.getInt("phase", 0) == 0);
             boolean hasAmbient = prefs != null && !prefs.getString("ambient_sound_key", "").isEmpty();
             if (isStudyPhase && hasAmbient) {
@@ -1125,7 +1125,8 @@ public class TimerService extends Service {
                 Intent ambI = new Intent(this, TimerService.class);
                 ambI.setAction(ACTION_TOGGLE_AMBIENT);
                 PendingIntent piAmb = PendingIntent.getService(this, 5, ambI, piFlags);
-                acts.add(new Notification.Action(R.drawable.ic_music, ambOn ? "🎵" : "🎵✕", piAmb));
+                // Speaker when the ambience is playing, speaker with a slash when it is stopped
+                acts.add(new Notification.Action(ambOn ? R.drawable.ic_volume_on : R.drawable.ic_volume_off, ambOn ? "🔊" : "🔇", piAmb));
             }
             // Arabic phones lay buttons right-to-left; on an English phone add them in reverse so the order is the same
             boolean ltr = Build.VERSION.SDK_INT >= 17

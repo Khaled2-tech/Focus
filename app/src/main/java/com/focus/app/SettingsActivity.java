@@ -753,6 +753,9 @@ public class SettingsActivity extends Activity {
         // 4.5 التذكير (قبل بطاقة الاتصال بالموقع)
         buildReminderCard(page);
 
+        // 4.6 تصدير البيانات (بعد بطاقة التذكير)
+        buildDataCard(page);
+
         // 5. الاتصال بالموقع (آخر بطاقة)
         buildSiteConnectionCard(page);
 
@@ -940,6 +943,267 @@ public class SettingsActivity extends Activity {
                     ? "سيذكّرك Focus يوميًا في " + ReminderScheduler.label(ReminderScheduler.hour(this), ReminderScheduler.minute(this))
                     : "تم إيقاف التذكير", Toast.LENGTH_SHORT).show();
         });
+    }
+
+    private static final int REQ_EXPORT_DATA = 206;
+    private static final int REQ_IMPORT_DATA = 207;
+    private TextView dataSummaryText;
+
+    /** "تصدير البيانات": saves / loads every study session and break in a readable Focus file. */
+    private void buildDataCard(LinearLayout page) {
+        LinearLayout box = card(page);
+
+        LinearLayout head = horizontal();
+        head.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(new View(this), new LinearLayout.LayoutParams(0, 0, 1));
+        TextView title = txt("تصدير البيانات", compact ? 16 : 18, "#FFFFFF", true);
+        title.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        head.addView(title);
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(R.drawable.ic_database);
+        icon.setColorFilter(c("#A88BFF"));
+        LinearLayout.LayoutParams ip = lp(24, 24);
+        ip.leftMargin = dp(8);
+        head.addView(icon, ip);
+        LinearLayout.LayoutParams hp = lp(-1, 38);
+        hp.bottomMargin = dp(4);
+        box.addView(head, hp);
+
+        TextView sub = txt("احفظ كل جلسات المذاكرة والاستراحات في ملف، أو استوردها من ملف صدّره تطبيق Focus أو موقع Focus.", compact ? 12 : 13, "#C4B8FF", false);
+        sub.setGravity(Gravity.RIGHT);
+        sub.setLineSpacing(dp(3), 1f);
+        box.addView(sub, lp(-1, -2));
+
+        dataSummaryText = txt("", compact ? 12 : 13, "#FFFFFF", false);
+        dataSummaryText.setGravity(Gravity.CENTER);
+        dataSummaryText.setLineSpacing(dp(3), 1f);
+        dataSummaryText.setPadding(dp(14), dp(10), dp(14), dp(10));
+        dataSummaryText.setBackground(rounded(Color.argb(85, 81, 70, 216), 16, 1));
+        LinearLayout.LayoutParams slp = lp(-1, -2);
+        slp.topMargin = dp(10);
+        box.addView(dataSummaryText, slp);
+        refreshDataSummary();
+
+        LinearLayout btns = horizontal();
+        btns.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        TextView exp = dataButton("تصدير البيانات", R.drawable.ic_download, true);
+        TextView imp = dataButton("استيراد البيانات", R.drawable.ic_upload, false);
+        LinearLayout.LayoutParams e1 = new LinearLayout.LayoutParams(0, dp(46), 1);
+        e1.leftMargin = dp(6);
+        LinearLayout.LayoutParams e2 = new LinearLayout.LayoutParams(0, dp(46), 1);
+        e2.rightMargin = dp(6);
+        btns.addView(exp, e1);
+        btns.addView(imp, e2);
+        LinearLayout.LayoutParams bp = lp(-1, -2);
+        bp.topMargin = dp(12);
+        box.addView(btns, bp);
+
+        exp.setOnClickListener(v -> {
+            if (SessionLog.all(this).length() == 0) {
+                Toast.makeText(this, "لا توجد جلسات محفوظة لتصديرها بعد", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("application/json");
+            i.putExtra(Intent.EXTRA_TITLE, "focus-data-" + new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date()) + ".json");
+            try { startActivityForResult(i, REQ_EXPORT_DATA); }
+            catch (Exception e) { Toast.makeText(this, "تعذر فتح مكان الحفظ", Toast.LENGTH_SHORT).show(); }
+        });
+        imp.setOnClickListener(v -> {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("*/*");
+            i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/json", "application/octet-stream", "text/plain"});
+            try { startActivityForResult(i, REQ_IMPORT_DATA); }
+            catch (Exception e) { Toast.makeText(this, "تعذر فتح الملفات", Toast.LENGTH_SHORT).show(); }
+        });
+    }
+
+    private TextView dataButton(String label, int iconRes, boolean primary) {
+        TextView b = txt(label, compact ? 13 : 14, "#FFFFFF", true);
+        b.setGravity(Gravity.CENTER);
+        b.setSingleLine(true);
+        android.graphics.drawable.Drawable d = getResources().getDrawable(iconRes, getTheme()).mutate();
+        d.setTint(Color.WHITE);
+        int s = dp(18);
+        d.setBounds(0, 0, s, s);
+        // In RTL the start side is the right: the icon sits right before the word
+        b.setCompoundDrawablesRelative(d, null, null, null);
+        b.setCompoundDrawablePadding(dp(8));
+        b.setPadding(dp(12), 0, dp(12), 0);
+        b.setTextDirection(View.TEXT_DIRECTION_RTL);
+        b.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        b.setBackground(primary ? rounded(c("#5146D8"), 22, 0) : rounded(Color.argb(40, 255, 255, 255), 22, 1));
+        return b;
+    }
+
+    private static int[] dataCounts(org.json.JSONArray list) {
+        int[] c = new int[5]; // focus, free, short, long, study minutes
+        long secs = 0;
+        for (int i = 0; i < list.length(); i++) {
+            org.json.JSONObject o = list.optJSONObject(i);
+            if (o == null) continue;
+            String t = o.optString("type");
+            boolean partial = o.optBoolean("partial", false);
+            if (t.equals("focus") || t.equals("free")) secs += o.optLong("seconds", 0);
+            if (partial) continue;
+            if (t.equals("focus")) c[0]++;
+            else if (t.equals("free")) c[1]++;
+            else if (t.equals("short_break")) c[2]++;
+            else if (t.equals("long_break")) c[3]++;
+        }
+        c[4] = (int) Math.round(secs / 60.0);
+        return c;
+    }
+
+    private static String arNum(long n) {
+        return java.text.NumberFormat.getInstance(new java.util.Locale("ar", "EG")).format(n);
+    }
+
+    private void refreshDataSummary() {
+        if (dataSummaryText == null) return;
+        int[] c = dataCounts(SessionLog.all(this));
+        dataSummaryText.setText("السجل المحفوظ: " + arNum(c[0]) + " جلسة مذاكرة • " + arNum(c[1]) + " تركيز حر\n"
+                + arNum(c[2]) + " استراحة قصيرة • " + arNum(c[3]) + " استراحة طويلة");
+    }
+
+    private static String typeName(String t) {
+        switch (t) {
+            case "focus": return "جلسة مذاكرة";
+            case "free": return "تركيز حر";
+            case "short_break": return "استراحة قصيرة";
+            default: return "استراحة طويلة";
+        }
+    }
+
+    /** Same readable file as the website's "تصدير البيانات". */
+    private String buildDataFile() throws org.json.JSONException {
+        org.json.JSONArray all = SessionLog.all(this);
+        java.util.List<org.json.JSONObject> list = new java.util.ArrayList<>();
+        for (int i = 0; i < all.length(); i++) { org.json.JSONObject o = all.optJSONObject(i); if (o != null) list.add(o); }
+        java.util.Collections.sort(list, (a, b) -> Long.compare(a.optLong("end"), b.optLong("end")));
+        java.text.SimpleDateFormat df = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US);
+        java.text.SimpleDateFormat tf = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.US);
+        int[] c = dataCounts(all);
+        org.json.JSONObject root = new org.json.JSONObject();
+        root.put("app", "Focus");
+        root.put("format", "focus-sessions");
+        root.put("version", 1);
+        root.put("exported_from", "app");
+        root.put("exported_at", df.format(new java.util.Date()) + " " + tf.format(new java.util.Date()));
+        org.json.JSONObject sum = new org.json.JSONObject();
+        sum.put("study_sessions", c[0]);
+        sum.put("free_focus", c[1]);
+        sum.put("short_breaks", c[2]);
+        sum.put("long_breaks", c[3]);
+        sum.put("study_minutes", c[4]);
+        sum.put("total_entries", list.size());
+        root.put("summary", sum);
+        org.json.JSONArray out = new org.json.JSONArray();
+        for (org.json.JSONObject s : list) {
+            long end = s.optLong("end");
+            long secs = s.optLong("seconds");
+            org.json.JSONObject o = new org.json.JSONObject();
+            o.put("type", s.optString("type"));
+            o.put("name", typeName(s.optString("type")));
+            o.put("date", df.format(new java.util.Date(end)));
+            o.put("start", tf.format(new java.util.Date(end - secs * 1000)));
+            o.put("end", tf.format(new java.util.Date(end)));
+            o.put("minutes", Math.round(secs / 60.0));
+            o.put("seconds", secs);
+            o.put("end_ms", end);
+            o.put("id", s.optString("id"));
+            o.put("source", "web".equals(s.optString("src")) ? "web" : "app");
+            if (s.optBoolean("partial", false)) o.put("partial", true);
+            out.put(o);
+        }
+        root.put("sessions", out);
+        return root.toString(2).replace("\\/", "/");
+    }
+
+    private void exportDataTo(Uri uri) {
+        try (java.io.OutputStream os = getContentResolver().openOutputStream(uri, "wt")) {
+            if (os == null) throw new java.io.IOException();
+            os.write(buildDataFile().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            Toast.makeText(this, "تم تصدير " + arNum(SessionLog.all(this).length()) + " عنصرًا إلى الملف", Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "تعذر حفظ الملف", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void importDataFrom(Uri uri) {
+        String text;
+        try (java.io.InputStream is = getContentResolver().openInputStream(uri)) {
+            if (is == null) throw new java.io.IOException();
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = is.read(buf)) > 0) {
+                bo.write(buf, 0, n);
+                if (bo.size() > 50 * 1024 * 1024) throw new java.io.IOException("too big");
+            }
+            text = new String(bo.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            Toast.makeText(this, "تعذرت قراءة الملف", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        org.json.JSONArray sessions;
+        try {
+            org.json.JSONObject root = new org.json.JSONObject(text.trim());
+            if (!"Focus".equals(root.optString("app")) || !"focus-sessions".equals(root.optString("format"))
+                    || root.optJSONArray("sessions") == null) throw new org.json.JSONException("not focus");
+            sessions = root.getJSONArray("sessions");
+        } catch (Exception e) {
+            new android.app.AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                    .setTitle("ملف غير صالح")
+                    .setMessage("هذا الملف ليس ملف بيانات صدّره تطبيق Focus أو موقع Focus.")
+                    .setPositiveButton("حسنًا", null)
+                    .show();
+            return;
+        }
+        org.json.JSONArray incoming = new org.json.JSONArray();
+        try {
+            for (int i = 0; i < sessions.length(); i++) {
+                org.json.JSONObject s = sessions.optJSONObject(i);
+                if (s == null) continue;
+                org.json.JSONObject o = new org.json.JSONObject();
+                o.put("id", s.optString("id", ""));
+                o.put("type", s.optString("type", ""));
+                o.put("seconds", s.optLong("seconds", 0));
+                o.put("end", s.optLong("end_ms", 0));
+                o.put("src", "app".equals(s.optString("source")) ? "app" : "web");
+                if (s.optBoolean("partial", false)) o.put("partial", true);
+                incoming.put(o);
+            }
+        } catch (Exception ignored) {}
+        org.json.JSONArray added = SessionLog.merge(this, incoming);
+        refreshDataSummary();
+        int[] a = dataCounts(added);
+        int[] t = dataCounts(SessionLog.all(this));
+        String msg;
+        if (added.length() == 0) {
+            msg = "كل الجلسات في هذا الملف موجودة بالفعل في التطبيق.";
+        } else {
+            msg = "تمت إضافة " + arNum(added.length()) + " عنصرًا جديدًا:\n"
+                    + "• جلسات مذاكرة: " + arNum(a[0]) + "\n"
+                    + "• تركيز حر: " + arNum(a[1]) + "\n"
+                    + "• استراحات قصيرة: " + arNum(a[2]) + "\n"
+                    + "• استراحات طويلة: " + arNum(a[3]) + "\n"
+                    + "• وقت المذاكرة: " + arNum(a[4]) + " دقيقة";
+        }
+        msg += "\n\nنظرة عامة على السجل كله:\n"
+                + "• جلسات مذاكرة: " + arNum(t[0]) + "\n"
+                + "• تركيز حر: " + arNum(t[1]) + "\n"
+                + "• استراحات قصيرة: " + arNum(t[2]) + "\n"
+                + "• استراحات طويلة: " + arNum(t[3]) + "\n"
+                + "• إجمالي وقت المذاكرة: " + arNum(t[4]) + " دقيقة";
+        new android.app.AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("تم استيراد البيانات")
+                .setMessage(msg)
+                .setPositiveButton("حسنًا", null)
+                .show();
     }
 
     private LinearLayout reminderRow(LinearLayout parent, String label, String hint, TextView valueView) {
@@ -1433,6 +1697,8 @@ public class SettingsActivity extends Activity {
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (resultCode != RESULT_OK || data == null) return;
+        if (requestCode == REQ_EXPORT_DATA) { if (data.getData() != null) exportDataTo(data.getData()); return; }
+        if (requestCode == REQ_IMPORT_DATA) { if (data.getData() != null) importDataFrom(data.getData()); return; }
         if (requestCode == REQ_ALERT_DEVICE) {
             Uri picked = data.getParcelableExtra(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI);
             if (picked == null) return;
