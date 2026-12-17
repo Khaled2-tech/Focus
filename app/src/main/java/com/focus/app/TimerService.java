@@ -25,6 +25,13 @@ import android.widget.RemoteViews;
 import java.util.Locale;
 import org.json.JSONObject;
 import android.util.Log;
+import android.content.BroadcastReceiver;
+import android.content.IntentFilter;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
+import android.net.wifi.WifiManager;
 
 public class TimerService extends Service {
     public static final String ACTION_REFRESH = "com.focus.app.REFRESH";
@@ -113,7 +120,88 @@ public class TimerService extends Service {
         createChannels();
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
         if (pm != null) wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "focus:timer");
-        startWebServer();
+        registerWifiWatcher();
+        applyWifiState();
+    }
+
+    // ---------- WebSocket only while Wi-Fi (or the phone's hotspot) is on ----------
+    private ConnectivityManager.NetworkCallback wifiCallback;
+    private BroadcastReceiver wifiReceiver;
+    private final Runnable wifiCheck = this::applyWifiState;
+
+    private void scheduleWifiCheck() {
+        handler.removeCallbacks(wifiCheck);
+        handler.postDelayed(wifiCheck, 1500); // settle before starting / stopping, no flapping
+    }
+
+    private boolean isLocalNetworkOn() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm != null) {
+                for (Network n : cm.getAllNetworks()) {
+                    NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+                    if (nc != null && (nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                            || nc.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))) return true;
+                }
+            }
+        } catch (Exception ignored) {}
+        try {
+            // The tab may be joined to the phone's own hotspot
+            WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            if (wm != null) {
+                java.lang.reflect.Method m = wm.getClass().getDeclaredMethod("isWifiApEnabled");
+                m.setAccessible(true);
+                Object on = m.invoke(wm);
+                if (on instanceof Boolean && (Boolean) on) return true;
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    private void applyWifiState() {
+        boolean on = isLocalNetworkOn();
+        FocusWebServer.setWifiOff(!on);
+        if (on) {
+            if (webServer == null) startWebServer();
+        } else if (webServer != null) {
+            Log.i("TimerService", "Wi-Fi off: stopping Focus WebServer");
+            stopWebServer();
+        }
+    }
+
+    private void registerWifiWatcher() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm != null) {
+                NetworkRequest req = new NetworkRequest.Builder()
+                        .addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build();
+                wifiCallback = new ConnectivityManager.NetworkCallback() {
+                    @Override public void onAvailable(Network network) { handler.post(TimerService.this::scheduleWifiCheck); }
+                    @Override public void onLost(Network network) { handler.post(TimerService.this::scheduleWifiCheck); }
+                };
+                cm.registerNetworkCallback(req, wifiCallback);
+            }
+        } catch (Exception ignored) {}
+        try {
+            wifiReceiver = new BroadcastReceiver() {
+                @Override public void onReceive(Context c, Intent i) { scheduleWifiCheck(); }
+            };
+            IntentFilter f = new IntentFilter();
+            f.addAction(WifiManager.WIFI_STATE_CHANGED_ACTION);
+            f.addAction("android.net.wifi.WIFI_AP_STATE_CHANGED");
+            registerReceiver(wifiReceiver, f);
+        } catch (Exception ignored) {}
+    }
+
+    private void unregisterWifiWatcher() {
+        handler.removeCallbacks(wifiCheck);
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm != null && wifiCallback != null) cm.unregisterNetworkCallback(wifiCallback);
+        } catch (Exception ignored) {}
+        wifiCallback = null;
+        try { if (wifiReceiver != null) unregisterReceiver(wifiReceiver); } catch (Exception ignored) {}
+        wifiReceiver = null;
     }
 
     @Override
@@ -133,7 +221,7 @@ public class TimerService extends Service {
                 return START_STICKY;
             } else if (ACTION_RESTART_WEB_SERVER.equals(act)) {
                 stopWebServer();
-                startWebServer();
+                applyWifiState();
                 postForeground(buildTimerNotification(refreshText(), prefs.getBoolean("running", false)));
                 return START_STICKY;
             } else if (ACTION_HIDE_NOTIFICATION.equals(act)) {
@@ -1170,6 +1258,7 @@ public class TimerService extends Service {
             if (nm != null) nm.cancel(10);
         } catch (Exception ignored) {}
         releaseWake();
+        unregisterWifiWatcher();
         stopWebServer();
         super.onDestroy();
     }

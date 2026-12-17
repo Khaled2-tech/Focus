@@ -128,6 +128,8 @@ public class SettingsActivity extends Activity {
     private LinearLayout ambientGrid;
     private TextView moreAmbient;
     private FrameLayout ambientPlayButton;
+    private LinearLayout ambientControls;
+    private boolean draggingAmbient, suppressAmbientRender;
     private TextView alertNameView, alertSourceView, alertDeviceName;
     private LinearLayout alertDeviceRow;
     private Runnable alertTilesRefresh;
@@ -272,6 +274,24 @@ public class SettingsActivity extends Activity {
         ambientPlayIcon.setImageResource(enabled ? R.drawable.ic_pause : R.drawable.ic_play);
         ambientPlayIcon.setColorFilter(Color.WHITE);
         ambientPlayButton.setContentDescription(enabled ? "إيقاف الأصوات المحيطة" : "تشغيل الأصوات المحيطة");
+        boolean has = prefs != null && !selectedAmbientKeys(prefs).isEmpty();
+        if (ambientControls != null) {
+            ambientControls.setAlpha(has ? 1f : 0.45f);
+            for (int i = 0; i < ambientControls.getChildCount(); i++) ambientControls.getChildAt(i).setEnabled(has);
+        }
+    }
+
+    /** Same as the website's reset button: clears every chosen sound and stops them. */
+    private void resetAmbient() {
+        if (selectedAmbientKeys(prefs).isEmpty()) return;
+        prefs.edit().putString("ambient_sound_key", "").putBoolean("ambient_play_enabled", false).apply();
+        stopAmbient();
+        renderAmbientGrid();
+    }
+
+    /** Per-sound level, the same value the website uses for that sound. */
+    private float ambientVol(String key) {
+        return prefs.getFloat("ambient_vol_" + key, prefs.getFloat("ambient_volume", 0.70f));
     }
 
     private void playDevicePreview() {
@@ -413,17 +433,36 @@ public class SettingsActivity extends Activity {
         ambHeader.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         ambHeader.setGravity(Gravity.CENTER_VERTICAL);
 
-        SeekBar ambientVolumeBar = new SeekBar(this);
-        ambientVolumeBar.setMax(100);
-        int currentAmbientVol = prefs.getInt("ambient_volume_percent", 70);
-        ambientVolumeBar.setProgress(currentAmbientVol);
-        if (Build.VERSION.SDK_INT >= 21) {
-            ambientVolumeBar.setProgressTintList(ColorStateList.valueOf(c("#7432FF")));
-            ambientVolumeBar.setProgressBackgroundTintList(ColorStateList.valueOf(Color.argb(90, 110, 110, 150)));
-            ambientVolumeBar.setThumbTintList(ColorStateList.valueOf(Color.WHITE));
-        }
-        LinearLayout.LayoutParams ambVolLp = new LinearLayout.LayoutParams(dp(compact ? 120 : 140), dp(32));
-        ambHeader.addView(ambientVolumeBar, ambVolLp);
+        // Play / pause + reset: purple circles on the left, exactly like the website
+        ambientControls = horizontal();
+        ambientControls.setGravity(Gravity.CENTER_VERTICAL);
+        ambientPlayButton = new FrameLayout(this);
+        ambientPlayButton.setContentDescription("تشغيل الأصوات المحيطة");
+        ambientPlayButton.setFocusable(true);
+        ambientPlayButton.setClickable(true);
+        ambientPlayButton.setBackground(rounded(c("#7432FF"), 50, 0));
+        ambientPlayIcon = new ImageView(this);
+        ambientPlayIcon.setImageResource(R.drawable.ic_play);
+        ambientPlayIcon.setColorFilter(Color.WHITE);
+        ambientPlayIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        ambientPlayButton.addView(ambientPlayIcon, new FrameLayout.LayoutParams(dp(12), dp(12), Gravity.CENTER));
+        ambientControls.addView(ambientPlayButton, lp(24, 24));
+
+        FrameLayout resetButton = new FrameLayout(this);
+        resetButton.setContentDescription("إلغاء اختيار كل الأصوات");
+        resetButton.setFocusable(true);
+        resetButton.setClickable(true);
+        resetButton.setBackground(rounded(c("#7432FF"), 50, 0));
+        ImageView resetIcon = new ImageView(this);
+        resetIcon.setImageResource(R.drawable.ic_reset);
+        resetIcon.setColorFilter(Color.WHITE);
+        resetIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        resetButton.addView(resetIcon, new FrameLayout.LayoutParams(dp(15), dp(15), Gravity.CENTER));
+        LinearLayout.LayoutParams rbp = lp(24, 24);
+        rbp.leftMargin = dp(6);
+        ambientControls.addView(resetButton, rbp);
+        resetButton.setOnClickListener(v -> resetAmbient());
+        ambHeader.addView(ambientControls, lp(-2, 24));
 
         View ambSpacer = new View(this);
         ambHeader.addView(ambSpacer, new LinearLayout.LayoutParams(0, 0, 1));
@@ -439,47 +478,8 @@ public class SettingsActivity extends Activity {
         ambHeader.addView(ambIcon, aip);
 
         ambientCard.addView(ambHeader, lp(-1, 38));
-
-        LinearLayout playRow = horizontal();
-        playRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        playRow.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-        ambientPlayButton = new FrameLayout(this);
-        ambientPlayButton.setContentDescription("تشغيل الأصوات المحيطة");
-        ambientPlayButton.setFocusable(true);
-        ambientPlayButton.setClickable(true);
-        ambientPlayButton.setBackground(rounded(c("#7432FF"), 50, 0));
-        ambientPlayIcon = new ImageView(this);
-        ambientPlayIcon.setImageResource(R.drawable.ic_play);
-        ambientPlayIcon.setColorFilter(Color.WHITE);
-        ambientPlayIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        FrameLayout.LayoutParams playIconLp = new FrameLayout.LayoutParams(dp(12), dp(12), Gravity.CENTER);
-        ambientPlayButton.addView(ambientPlayIcon, playIconLp);
-        LinearLayout.LayoutParams playButtonLp = lp(24, 24);
-        playButtonLp.topMargin = dp(2);
-        playButtonLp.bottomMargin = dp(4);
-        playRow.addView(ambientPlayButton, playButtonLp);
-        ambientCard.addView(playRow, lp(-1, 36));
         ambientPlayButton.setOnClickListener(v -> toggleAmbientPlayback());
         updateAmbientPlayButton();
-
-        ambientVolumeBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                if (fromUser) {
-                    float vol = Math.max(0.01f, progress / 100f);
-                    SharedPreferences.Editor ed = prefs.edit().putInt("ambient_volume_percent", progress)
-                            .putFloat("ambient_volume", vol);
-                    // The phone slider sets one level for every sound (clears the per-sound levels sent by the website)
-                    for (String k : prefs.getAll().keySet()) if (k.startsWith("ambient_vol_")) ed.remove(k);
-                    ed.apply();
-                    for (MediaPlayer mp : previewAmbient.values()) {
-                        try { mp.setVolume(vol, vol); } catch (Exception ignored) {}
-                    }
-                }
-            }
-            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
-            @Override public void onStopTrackingTouch(SeekBar seekBar) {}
-        });
 
         ambientGrid = vertical();
         LinearLayout.LayoutParams agp = lp(-1, -2);
@@ -970,20 +970,6 @@ public class SettingsActivity extends Activity {
         hp.bottomMargin = dp(4);
         box.addView(head, hp);
 
-        TextView sub = txt("احفظ كل جلسات المذاكرة والاستراحات في ملف، أو استوردها من ملف صدّره تطبيق Focus أو موقع Focus.", compact ? 12 : 13, "#C4B8FF", false);
-        sub.setGravity(Gravity.RIGHT);
-        sub.setLineSpacing(dp(3), 1f);
-        box.addView(sub, lp(-1, -2));
-
-        dataSummaryText = txt("", compact ? 12 : 13, "#FFFFFF", false);
-        dataSummaryText.setGravity(Gravity.CENTER);
-        dataSummaryText.setLineSpacing(dp(3), 1f);
-        dataSummaryText.setPadding(dp(14), dp(10), dp(14), dp(10));
-        dataSummaryText.setBackground(rounded(Color.argb(85, 81, 70, 216), 16, 1));
-        LinearLayout.LayoutParams slp = lp(-1, -2);
-        slp.topMargin = dp(10);
-        box.addView(dataSummaryText, slp);
-        refreshDataSummary();
 
         LinearLayout btns = horizontal();
         btns.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
@@ -1261,6 +1247,9 @@ public class SettingsActivity extends Activity {
         } else if (up) {
             siteStateText.setText("غير متصل");
             dot = Color.parseColor("#F87171");
+        } else if (FocusWebServer.isWifiOff()) {
+            siteStateText.setText("الواي فاي مغلق");
+            dot = Color.parseColor("#9CA3AF");
         } else {
             siteStateText.setText("الخادم متوقف");
             dot = Color.parseColor("#9CA3AF");
@@ -1783,18 +1772,18 @@ public class SettingsActivity extends Activity {
 
             AmbientSoundItem item1 = AMBIENT_ITEMS[i];
             View tile1 = createAmbientTile(item1, activeKeys.contains(item1.key));
-            row.addView(tile1, new LinearLayout.LayoutParams(0, dp(100), 1));
+            row.addView(tile1, new LinearLayout.LayoutParams(0, dp(126), 1));
 
             View spacer = new View(this);
-            row.addView(spacer, lp(8, 100));
+            row.addView(spacer, lp(8, 126));
 
             if (i + 1 < max) {
                 AmbientSoundItem item2 = AMBIENT_ITEMS[i + 1];
                 View tile2 = createAmbientTile(item2, activeKeys.contains(item2.key));
-                row.addView(tile2, new LinearLayout.LayoutParams(0, dp(100), 1));
+                row.addView(tile2, new LinearLayout.LayoutParams(0, dp(126), 1));
             } else {
                 View empty = new View(this);
-                row.addView(empty, new LinearLayout.LayoutParams(0, dp(100), 1));
+                row.addView(empty, new LinearLayout.LayoutParams(0, dp(126), 1));
             }
             ambientGrid.addView(row, rp);
         }
@@ -1828,6 +1817,36 @@ public class SettingsActivity extends Activity {
         nameView.setGravity(Gravity.CENTER);
         nameView.setSingleLine(true);
         tile.addView(nameView);
+
+        // Level of this sound only (like the slider under each sound on the website), shown while it is chosen
+        SeekBar vol = new SeekBar(this);
+        vol.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        vol.setMax(100);
+        vol.setProgress(Math.round(ambientVol(item.key) * 100));
+        vol.setPadding(dp(8), 0, dp(8), 0);
+        if (Build.VERSION.SDK_INT >= 21) {
+            vol.setProgressTintList(ColorStateList.valueOf(c("#7432FF")));
+            vol.setProgressBackgroundTintList(ColorStateList.valueOf(Color.argb(110, 200, 200, 230)));
+            vol.setThumbTintList(ColorStateList.valueOf(Color.WHITE));
+        }
+        vol.setVisibility(isSelected ? View.VISIBLE : View.INVISIBLE);
+        vol.setEnabled(isSelected);
+        LinearLayout.LayoutParams vlp = lp(-1, 24);
+        vlp.topMargin = dp(6);
+        tile.addView(vol, vlp);
+        vol.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
+                if (!fromUser) return;
+                float v = Math.max(0f, Math.min(1f, progress / 100f));
+                MediaPlayer mp = previewAmbient.get(item.key);
+                if (mp != null) { try { mp.setVolume(v, v); } catch (Exception ignored) {} }
+                suppressAmbientRender = true;
+                prefs.edit().putFloat("ambient_vol_" + item.key, v).apply();
+                suppressAmbientRender = false;
+            }
+            @Override public void onStartTrackingTouch(SeekBar sb) { draggingAmbient = true; }
+            @Override public void onStopTrackingTouch(SeekBar sb) { draggingAmbient = false; }
+        });
 
         tile.setOnClickListener(v -> {
             // Tap adds the sound to the mix, tap again removes it (several sounds can play together)
@@ -1888,7 +1907,7 @@ public class SettingsActivity extends Activity {
             try { e.getValue().setVolume(v, v); } catch (Exception ignored) {}
         }
         updateAmbientPlayButton();
-        renderAmbientGrid();
+        if (!draggingAmbient && !suppressAmbientRender) renderAmbientGrid();
     }
 
     /** Name of the chosen alert sound, from the app list or the phone's own sounds. */

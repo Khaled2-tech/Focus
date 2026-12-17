@@ -260,6 +260,9 @@ public class FocusWebServer extends NanoWSD {
     /** Number of website pages connected right now (shown in the app settings). */
     public static int getConnectedCount() { return connectedCount; }
     public static boolean isServerUp() { return serverUp; }
+    private static volatile boolean wifiOff = false;
+    public static boolean isWifiOff() { return wifiOff; }
+    public static void setWifiOff(boolean off) { wifiOff = off; }
     public static void setServerUp(boolean up) { serverUp = up; if (!up) connectedCount = 0; }
 
     void addSocket(FocusSocket socket) {
