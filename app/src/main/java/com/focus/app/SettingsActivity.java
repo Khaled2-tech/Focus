@@ -181,9 +181,16 @@ public class SettingsActivity extends Activity {
         return new RequestOptions().format(DecodeFormat.PREFER_RGB_565).centerCrop().override(Math.max(1, w), Math.max(1, h));
     }
 
+    /** Small thumbnail sized to the tile (half the screen width), never the full image. */
+    private RequestOptions thumb() {
+        int tw = Math.max(1, getResources().getDisplayMetrics().widthPixels / 2);
+        int th = dp(compact ? 110 : 124);
+        return decoded(tw, th).diskCacheStrategy(com.bumptech.glide.load.engine.DiskCacheStrategy.NONE);
+    }
+
     private void loadImage(String file, ImageView target) {
         Glide.with(this).load(Uri.parse("file:///android_asset/themes/" + file))
-                .apply(decoded(dp(240), dp(140)))
+                .apply(thumb())
                 .into(target);
     }
 
@@ -1559,13 +1566,15 @@ public class SettingsActivity extends Activity {
         int tileH = compact ? 110 : 124;
         List<FrameLayout> tiles = new ArrayList<>();
         String deviceImage = prefs.getString("device_image_uri", prefs.getString("custom_background_uri", null));
-        if (deviceImage != null) {
+        int total = themeNames.length + (deviceImage != null ? 1 : 0);
+        int max = expanded ? total : Math.min(4, total);
+        // Only tiles that are actually shown get a thumbnail loaded.
+        if (deviceImage != null && tiles.size() < max) {
             tiles.add(deviceImageTile(deviceImage, tileH));
         }
-        for (int i = 0; i < themeNames.length; i++) {
+        for (int i = 0; i < themeNames.length && tiles.size() < max; i++) {
             tiles.add(themeTile(i, tileH));
         }
-        int max = expanded ? tiles.size() : Math.min(compact ? 4 : 4, tiles.size());
         for (int i = 0; i < max; i += 2) {
             LinearLayout row = horizontal();
             LinearLayout.LayoutParams rp = lp(-1, -2);
@@ -1592,7 +1601,7 @@ public class SettingsActivity extends Activity {
         ImageView iv = new ImageView(this);
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
         Glide.with(this).load(Uri.parse(uriString))
-                .apply(decoded(dp(240), dp(140)))
+                .apply(thumb())
                 .into(iv);
         tile.addView(iv, new FrameLayout.LayoutParams(-1, -1));
 
@@ -1962,6 +1971,8 @@ public class SettingsActivity extends Activity {
             previewPlayer = null;
         }
         releaseAllPreviews();
+        // Leaving settings: thumbnails are released, only the selected theme stays in RAM.
+        try { Glide.get(this).clearMemory(); } catch (Exception ignored) {}
         super.onDestroy();
     }
 }

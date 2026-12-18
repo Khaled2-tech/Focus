@@ -89,6 +89,9 @@ public class MainActivity extends Activity {
     private ImageView settingsBtn;
     private LinearLayout sessionsCard;
     private Bitmap blurredWallpaper;
+    /** Only the selected theme stays in RAM: the target currently shown and the key it was loaded from. */
+    private CustomTarget<Bitmap> wallpaperTarget;
+    private String wallpaperKey;
     private int blurGeneration;
     private int phase;
     private boolean running;
@@ -132,7 +135,12 @@ public class MainActivity extends Activity {
         final int gen = ++blurGeneration;
         final Bitmap src;
         try {
-            src = bitmap.copy(Bitmap.Config.ARGB_8888, false);
+            // Small 1/5 copy only (a few KB); the full-size wallpaper is never duplicated.
+            int tw = Math.max(12, bitmap.getWidth() / 5);
+            int th = Math.max(12, bitmap.getHeight() / 5);
+            Bitmap scaled = Bitmap.createScaledBitmap(bitmap, tw, th, true);
+            src = scaled.copy(Bitmap.Config.ARGB_8888, true);
+            if (scaled != src && scaled != bitmap) scaled.recycle();
         } catch (Exception e) {
             return;
         }
@@ -154,18 +162,8 @@ public class MainActivity extends Activity {
         }, "focus-glass").start();
     }
 
-    private static Bitmap frost(Bitmap src) {
-        int tw = Math.max(12, src.getWidth() / 5);
-        int th = Math.max(12, src.getHeight() / 5);
-        Bitmap small = Bitmap.createScaledBitmap(src, tw, th, true);
-        if (small.getConfig() != Bitmap.Config.ARGB_8888 || !small.isMutable()) {
-            Bitmap mutable = small.copy(Bitmap.Config.ARGB_8888, true);
-            if (mutable != null && mutable != small) {
-                if (small != src) small.recycle();
-                small = mutable;
-            }
-        }
-        boxBlur(small, Math.max(2, Math.min(tw, th) / 12), 3);
+    private static Bitmap frost(Bitmap small) {
+        boxBlur(small, Math.max(2, Math.min(small.getWidth(), small.getHeight()) / 12), 3);
         return small;
     }
 
@@ -274,12 +272,25 @@ public class MainActivity extends Activity {
         else source = Uri.parse("file:///android_asset/themes/" + fileFor(prefs.getString("selected_theme", "Morning Sun")));
         int w = Math.max(1, getResources().getDisplayMetrics().widthPixels);
         int h = Math.max(1, getResources().getDisplayMetrics().heightPixels);
-        Glide.with(this).asBitmap()
-                .apply(new RequestOptions().format(DecodeFormat.PREFER_RGB_565).centerCrop().override(w, h))
+        String key = source.toString() + "@" + w + "x" + h;
+        // Same theme already on screen: keep it, don't decode it again.
+        if (key.equals(wallpaperKey) && wallpaperTarget != null) return;
+        wallpaperKey = key;
+        final CustomTarget<Bitmap> previous = wallpaperTarget;
+        wallpaperTarget = Glide.with(this).asBitmap()
+                .apply(new RequestOptions().format(DecodeFormat.PREFER_RGB_565).centerCrop().override(w, h)
+                        .skipMemoryCache(true)
+                        .diskCacheStrategy(com.bumptech.glide.load.engine.DiskCacheStrategy.NONE))
                 .load(source)
                 .into(new CustomTarget<Bitmap>(w, h) {
                     @Override public void onResourceReady(Bitmap bitmap, Transition<? super Bitmap> transition) {
+                        if (this != wallpaperTarget) return;
                         wallpaper.setImageBitmap(bitmap);
+                        // New theme applied: drop the old one from RAM.
+                        if (previous != null) {
+                            try { Glide.with(MainActivity.this).clear(previous); } catch (Exception ignored) {}
+                        }
+                        try { Glide.get(MainActivity.this).clearMemory(); } catch (Exception ignored) {}
                         prepareBlur(bitmap);
                         int color = topAverage(bitmap);
                         applyTopBarContrast(color);
@@ -295,7 +306,12 @@ public class MainActivity extends Activity {
                             getWindow().getDecorView().setSystemUiVisibility(flags);
                         }
                     }
-                    @Override public void onLoadCleared(android.graphics.drawable.Drawable placeholder) {}
+                    @Override public void onLoadCleared(android.graphics.drawable.Drawable placeholder) {
+                        if (this == wallpaperTarget && wallpaper != null) wallpaper.setImageDrawable(null);
+                    }
+                    @Override public void onLoadFailed(android.graphics.drawable.Drawable errorDrawable) {
+                        if (this == wallpaperTarget) wallpaperKey = null;
+                    }
                 });
     }
 
@@ -1072,6 +1088,11 @@ public class MainActivity extends Activity {
             blurredWallpaper.recycle();
             blurredWallpaper = null;
         }
+        if (wallpaperTarget != null) {
+            try { Glide.with(this).clear(wallpaperTarget); } catch (Exception ignored) {}
+            wallpaperTarget = null;
+        }
+        wallpaperKey = null;
         super.onDestroy();
     }
 
