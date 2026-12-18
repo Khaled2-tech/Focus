@@ -123,7 +123,7 @@ public class SettingsActivity extends Activity {
     private boolean compact;
     private MediaPlayer previewPlayer;
     // Preview players (settings screen, timer not running): one per selected sound
-    private final java.util.Map<String, MediaPlayer> previewAmbient = new java.util.HashMap<>();
+    private final java.util.Map<String, AmbientLoopPlayer> previewAmbient = new java.util.HashMap<>();
     private boolean ambientExpanded;
     private LinearLayout ambientGrid;
     private TextView moreAmbient;
@@ -218,21 +218,16 @@ public class SettingsActivity extends Activity {
     private void startPreview(AmbientSoundItem item) {
         if (item == null || previewAmbient.containsKey(item.key)) return;
         try {
-            MediaPlayer mp = MediaPlayer.create(this, item.rawRes);
-            if (mp == null) return;
             float vol = prefs.getFloat("ambient_vol_" + item.key, prefs.getFloat("ambient_volume", 0.70f));
-            mp.setVolume(vol, vol);
-            mp.setLooping(true);
-            mp.start();
+            AmbientLoopPlayer mp = new AmbientLoopPlayer(this);
+            mp.play(item.rawRes, vol);
             previewAmbient.put(item.key, mp);
         } catch (Exception ignored) {}
     }
 
     private void stopPreview(String key) {
-        MediaPlayer mp = previewAmbient.remove(key);
-        if (mp != null) {
-            try { mp.stop(); mp.release(); } catch (Exception ignored) {}
-        }
+        AmbientLoopPlayer mp = previewAmbient.remove(key);
+        if (mp != null) mp.stop();
     }
 
     private void playSelectedAmbient() {
@@ -241,9 +236,7 @@ public class SettingsActivity extends Activity {
     }
 
     private void releaseAllPreviews() {
-        for (MediaPlayer mp : previewAmbient.values()) {
-            try { mp.stop(); mp.release(); } catch (Exception ignored) {}
-        }
+        for (AmbientLoopPlayer mp : previewAmbient.values()) mp.stop();
         previewAmbient.clear();
     }
 
@@ -1847,8 +1840,8 @@ public class SettingsActivity extends Activity {
             @Override public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
                 if (!fromUser) return;
                 float v = Math.max(0f, Math.min(1f, progress / 100f));
-                MediaPlayer mp = previewAmbient.get(item.key);
-                if (mp != null) { try { mp.setVolume(v, v); } catch (Exception ignored) {} }
+                AmbientLoopPlayer mp = previewAmbient.get(item.key);
+                if (mp != null) mp.setVolume(v);
                 suppressAmbientRender = true;
                 prefs.edit().putFloat("ambient_vol_" + item.key, v).apply();
                 suppressAmbientRender = false;
@@ -1911,9 +1904,9 @@ public class SettingsActivity extends Activity {
         if (!prefs.getBoolean("ambient_play_enabled", false)) releaseAllPreviews();
         java.util.List<String> keys = selectedAmbientKeys(prefs);
         for (String k : new ArrayList<>(previewAmbient.keySet())) if (!keys.contains(k)) stopPreview(k);
-        for (java.util.Map.Entry<String, MediaPlayer> e : previewAmbient.entrySet()) {
+        for (java.util.Map.Entry<String, AmbientLoopPlayer> e : previewAmbient.entrySet()) {
             float v = prefs.getFloat("ambient_vol_" + e.getKey(), prefs.getFloat("ambient_volume", 0.70f));
-            try { e.getValue().setVolume(v, v); } catch (Exception ignored) {}
+            e.getValue().setVolume(v);
         }
         updateAmbientPlayButton();
         if (!draggingAmbient && !suppressAmbientRender) renderAmbientGrid();

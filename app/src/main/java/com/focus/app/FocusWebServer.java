@@ -199,7 +199,7 @@ public class FocusWebServer extends NanoWSD {
                 if (resId != 0) {
                     try {
                         InputStream is = context.getResources().openRawResource(resId);
-                        Response res = newChunkedResponse(Response.Status.OK, "audio/mpeg", is);
+                        Response res = newChunkedResponse(Response.Status.OK, "audio/ogg", is);
                         res.addHeader("Cache-Control", "public, max-age=604800");
                         res.addHeader("Access-Control-Allow-Origin", "*");
                         return res;

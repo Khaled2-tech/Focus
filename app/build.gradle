@@ -12,6 +12,19 @@ android {
         versionCode 1
         versionName '0.1.0'
     }
+    // R8: shrinks the libraries only. Every class of the app itself is kept (see proguard-rules.pro)
+    buildTypes {
+        debug {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
 }
 
 // Kotlin 1.8+ already contains the JDK 7/8 extensions.
@@ -26,6 +39,7 @@ dependencies {
     implementation 'org.nanohttpd:nanohttpd-websocket:2.3.1'
     implementation 'androidx.appcompat:appcompat:1.7.0'
     implementation 'com.github.bumptech.glide:glide:4.16.0'
+    implementation 'androidx.media3:media3-exoplayer:1.4.1'
 }
 
 // Package supplied fonts as Android assets.

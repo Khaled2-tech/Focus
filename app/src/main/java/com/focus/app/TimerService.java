@@ -60,7 +60,7 @@ public class TimerService extends Service {
     private PowerManager.WakeLock wakeLock;
     private MediaPlayer alarmPlayer;
     // Several ambient sounds can play together (like Flocus): one seamless player per selected sound
-    private final java.util.Map<String, SeamlessAmbientPlayer> ambientPlayers = new java.util.HashMap<>();
+    private final java.util.Map<String, AmbientLoopPlayer> ambientPlayers = new java.util.HashMap<>();
 
     // Fires exactly when the study session ends: the ambient sounds stop and the alert plays right after
     private final Runnable ambientStopRunnable = this::onSessionEndReached;
@@ -756,9 +756,9 @@ public class TimerService extends Service {
             return;
         }
         float volume = prefs.getFloat("ambient_volume", 0.70f);
-        java.util.Iterator<java.util.Map.Entry<String, SeamlessAmbientPlayer>> it = ambientPlayers.entrySet().iterator();
+        java.util.Iterator<java.util.Map.Entry<String, AmbientLoopPlayer>> it = ambientPlayers.entrySet().iterator();
         while (it.hasNext()) {
-            java.util.Map.Entry<String, SeamlessAmbientPlayer> e = it.next();
+            java.util.Map.Entry<String, AmbientLoopPlayer> e = it.next();
             if (!keys.contains(e.getKey())) {
                 e.getValue().stop();
                 it.remove();
@@ -767,9 +767,9 @@ public class TimerService extends Service {
         for (String key : keys) {
             int rawRes = rawResForAmbientKey(key);
             if (rawRes == 0) continue;
-            SeamlessAmbientPlayer p = ambientPlayers.get(key);
+            AmbientLoopPlayer p = ambientPlayers.get(key);
             if (p == null) {
-                p = new SeamlessAmbientPlayer(this);
+                p = new AmbientLoopPlayer(this);
                 ambientPlayers.put(key, p);
             }
             // Volume chosen for this sound on the website (if any), otherwise the shared ambience volume
@@ -808,147 +808,10 @@ public class TimerService extends Service {
 
     private void stopAmbientPlayback() {
         handler.removeCallbacks(ambientStopRunnable);
-        for (SeamlessAmbientPlayer p : ambientPlayers.values()) {
+        for (AmbientLoopPlayer p : ambientPlayers.values()) {
             try { p.stop(); } catch (Exception ignored) {}
         }
         ambientPlayers.clear();
-    }
-
-    /**
-     * SeamlessAmbientPlayer maintains two alternating MediaPlayer instances.
-     * Before the active track finishes, the second player is started at 0 offset,
-     * cross-overlapping by ~700ms to eliminate any pause or silence gap during looping.
-     */
-    private static class SeamlessAmbientPlayer {
-        private final Context context;
-        private final Handler handler = new Handler();
-        private int rawRes;
-        private float volume = 0.70f;
-        private boolean isPlaying = false;
-
-        private MediaPlayer playerA;
-        private MediaPlayer playerB;
-        private boolean isCurrentA = true;
-        private int trackDuration = 0;
-
-        private final Runnable loopTransitionRunnable = this::onLoopHandoff;
-        private final Runnable stopPrevRunnable = new Runnable() {
-            @Override
-            public void run() {
-                if (!isPlaying) return;
-                MediaPlayer prev = isCurrentA ? playerB : playerA;
-                if (prev != null) {
-                    try {
-                        if (prev.isPlaying()) prev.pause();
-                        prev.seekTo(0);
-                    } catch (Exception ignored) {}
-                }
-            }
-        };
-
-        public SeamlessAmbientPlayer(Context context) {
-            this.context = context.getApplicationContext();
-        }
-
-        public synchronized void play(int resId, float vol) {
-            stop();
-            this.rawRes = resId;
-            this.volume = vol;
-            try {
-                playerA = MediaPlayer.create(context, rawRes);
-                if (playerA == null) return;
-                trackDuration = playerA.getDuration();
-                playerA.setVolume(volume, volume);
-
-                try {
-                    playerB = MediaPlayer.create(context, rawRes);
-                    if (playerB != null) {
-                        playerB.setVolume(volume, volume);
-                    }
-                } catch (Exception ignored) {
-                    playerB = null;
-                }
-
-                if (playerB == null || trackDuration <= 1500) {
-                    playerA.setLooping(true);
-                }
-
-                isCurrentA = true;
-                isPlaying = true;
-                playerA.start();
-                scheduleNextHandoff(trackDuration - 700);
-            } catch (Exception ignored) {
-                stop();
-            }
-        }
-
-        public synchronized void setVolume(float vol) {
-            this.volume = vol;
-            if (playerA != null) {
-                try { playerA.setVolume(vol, vol); } catch (Exception ignored) {}
-            }
-            if (playerB != null) {
-                try { playerB.setVolume(vol, vol); } catch (Exception ignored) {}
-            }
-        }
-
-        private void scheduleNextHandoff(long delayMs) {
-            handler.removeCallbacks(loopTransitionRunnable);
-            if (!isPlaying || playerB == null || trackDuration <= 1500) return;
-            long delay = Math.max(200, delayMs);
-            handler.postDelayed(loopTransitionRunnable, delay);
-        }
-
-        private void onLoopHandoff() {
-            if (!isPlaying) return;
-            try {
-                MediaPlayer next = isCurrentA ? playerB : playerA;
-                if (next != null) {
-                    next.seekTo(0);
-                    next.setVolume(volume, volume);
-                    next.start();
-                }
-
-                isCurrentA = !isCurrentA;
-
-                handler.removeCallbacks(stopPrevRunnable);
-                handler.postDelayed(stopPrevRunnable, 750);
-
-                scheduleNextHandoff(trackDuration - 700);
-            } catch (Exception ignored) {}
-        }
-
-        public synchronized void stop() {
-            isPlaying = false;
-            handler.removeCallbacks(loopTransitionRunnable);
-            handler.removeCallbacks(stopPrevRunnable);
-            if (playerA != null) {
-                try {
-                    playerA.setVolume(0f, 0f);
-                    if (playerA.isPlaying()) playerA.pause();
-                    playerA.stop();
-                    playerA.reset();
-                    playerA.release();
-                } catch (Exception ignored) {}
-                playerA = null;
-            }
-            if (playerB != null) {
-                try {
-                    playerB.setVolume(0f, 0f);
-                    if (playerB.isPlaying()) playerB.pause();
-                    playerB.stop();
-                    playerB.reset();
-                    playerB.release();
-                } catch (Exception ignored) {}
-                playerB = null;
-            }
-            trackDuration = 0;
-        }
-
-        public synchronized boolean isPlaying() {
-            MediaPlayer cur = isCurrentA ? playerA : playerB;
-            return isPlaying && cur != null && cur.isPlaying();
-        }
     }
 
     private void playAlarmForPhase(int endedPhase) {

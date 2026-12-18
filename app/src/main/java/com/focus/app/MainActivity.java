@@ -270,8 +270,14 @@ public class MainActivity extends Activity {
         Object source;
         if (custom != null) source = Uri.parse(custom);
         else source = Uri.parse("file:///android_asset/themes/" + fileFor(prefs.getString("selected_theme", "Morning Sun")));
-        int w = Math.max(1, getResources().getDisplayMetrics().widthPixels);
-        int h = Math.max(1, getResources().getDisplayMetrics().heightPixels);
+        // Decode at exactly the size the wallpaper fills on this phone's screen
+        int w = wallpaper.getWidth(), h = wallpaper.getHeight();
+        if (w <= 0 || h <= 0) {
+            android.util.DisplayMetrics real = new android.util.DisplayMetrics();
+            try { getWindowManager().getDefaultDisplay().getRealMetrics(real); } catch (Exception e) { real = getResources().getDisplayMetrics(); }
+            w = real.widthPixels; h = real.heightPixels;
+        }
+        w = Math.max(1, w); h = Math.max(1, h);
         String key = source.toString() + "@" + w + "x" + h;
         // Same theme already on screen: keep it, don't decode it again.
         if (key.equals(wallpaperKey) && wallpaperTarget != null) return;
@@ -358,6 +364,10 @@ public class MainActivity extends Activity {
         wallpaper = new ImageView(this);
         wallpaper.setScaleType(ImageView.ScaleType.CENTER_CROP);
         root.addView(wallpaper, new FrameLayout.LayoutParams(-1, -1));
+        // When the real on-screen size is known (or changes, e.g. rotation), reload at that size only
+        wallpaper.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or, ob) -> {
+            if ((r - l) != (or - ol) || (bt - t) != (ob - ot)) loadWallpaper();
+        });
         loadWallpaper();
         View tint = new View(this);
         tint.setBackgroundColor(Color.argb(28, 255, 255, 255));
