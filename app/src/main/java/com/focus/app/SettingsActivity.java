@@ -143,12 +143,12 @@ public class SettingsActivity extends Activity {
     private ImageView ambientPlayIcon;
 
     private final String[] themeNames = {
-            "Golden Glow", "Pink Clouds", "Cozy Corner", "Night City",
+            "Golden Glow", "Cozy Corner", "Night City",
             "Morning Sun", "Brise Lames", "BioGlow", "Deep Forst", "Mountain Village", "Twilight Fuji"
     };
     private final String[] themeFiles = {
-            "Golden Glow.jpg", "Pink Clouds.jpg", "Cozy Corner.jpg", "Night City.jpg",
-            "Morning Sun.jpg", "Brise Lames.jpg", "BioGlow.jpg", "Deep Forst.png", "Mountain Village.jpg", "Twilight Fuji.png"
+            "Golden Glow.webp", "Cozy Corner.webp", "Night City.webp",
+            "Morning Sun.webp", "Brise Lames.webp", "BioGlow.webp", "Deep Forst.webp", "Mountain Village.webp", "Twilight Fuji.webp"
     };
 
     private int dp(float n) { return Math.round(n * getResources().getDisplayMetrics().density); }
@@ -188,9 +188,11 @@ public class SettingsActivity extends Activity {
         return decoded(tw, th).diskCacheStrategy(com.bumptech.glide.load.engine.DiskCacheStrategy.NONE);
     }
 
+    /** Theme tiles read the small preview in assets/theme_thumbs; the full image is only a fallback. */
     private void loadImage(String file, ImageView target) {
-        Glide.with(this).load(Uri.parse("file:///android_asset/themes/" + file))
+        Glide.with(this).load(Uri.parse("file:///android_asset/theme_thumbs/" + file))
                 .apply(thumb())
+                .error(Glide.with(this).load(Uri.parse("file:///android_asset/themes/" + file)).apply(thumb()))
                 .into(target);
     }
 
@@ -706,6 +708,32 @@ public class SettingsActivity extends Activity {
             }
         });
 
+        setContentView(root);
+        // Light first frame: the top cards show at once, the heavier cards are added one step at a time after.
+        final View decorView = getWindow().getDecorView();
+        decorView.post(() -> {
+            if (isFinishing()) return;
+            buildThemeCard(page);
+            decorView.post(() -> {
+                if (isFinishing()) return;
+                // 4.5 التذكير (قبل بطاقة الاتصال بالموقع)
+                buildReminderCard(page);
+                // 4.6 تصدير البيانات (بعد بطاقة التذكير)
+                buildDataCard(page);
+                // 5. الاتصال بالموقع (آخر بطاقة)
+                buildSiteConnectionCard(page);
+                updateSiteConnectionState();
+            });
+        });
+        study.clearFocus();
+        shortBreak.clearFocus();
+        longBreak.clearFocus();
+        cycle.clearFocus();
+        page.setFocusableInTouchMode(true);
+    }
+
+    /** 4. السمة: built after the first frame so opening settings stays light. */
+    private void buildThemeCard(LinearLayout page) {
         // 4. السمة
         LinearLayout theme = card(page);
         LinearLayout themeHeader = horizontal();
@@ -749,22 +777,6 @@ public class SettingsActivity extends Activity {
         });
 
         renderThemes();
-
-        // 4.5 التذكير (قبل بطاقة الاتصال بالموقع)
-        buildReminderCard(page);
-
-        // 4.6 تصدير البيانات (بعد بطاقة التذكير)
-        buildDataCard(page);
-
-        // 5. الاتصال بالموقع (آخر بطاقة)
-        buildSiteConnectionCard(page);
-
-        setContentView(root);
-        study.clearFocus();
-        shortBreak.clearFocus();
-        longBreak.clearFocus();
-        cycle.clearFocus();
-        page.setFocusableInTouchMode(true);
     }
 
     private TextView siteStateText;
@@ -1555,6 +1567,7 @@ public class SettingsActivity extends Activity {
     }
 
     private void renderThemes() {
+        if (themeGrid == null) return;
         themeGrid.removeAllViews();
         int tileH = compact ? 110 : 124;
         List<FrameLayout> tiles = new ArrayList<>();

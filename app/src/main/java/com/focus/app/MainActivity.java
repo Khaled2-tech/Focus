@@ -322,10 +322,10 @@ public class MainActivity extends Activity {
     }
 
     static String fileFor(String selected) {
-        String[] names = {"Golden Glow", "Pink Clouds", "Cozy Corner", "Night City", "Morning Sun", "Brise Lames", "BioGlow", "Deep Forst", "Mountain Village", "Twilight Fuji"};
-        String[] files = {"Golden Glow.jpg", "Pink Clouds.jpg", "Cozy Corner.jpg", "Night City.jpg", "Morning Sun.jpg", "Brise Lames.jpg", "BioGlow.jpg", "Deep Forst.png", "Mountain Village.jpg", "Twilight Fuji.png"};
+        String[] names = {"Golden Glow", "Cozy Corner", "Night City", "Morning Sun", "Brise Lames", "BioGlow", "Deep Forst", "Mountain Village", "Twilight Fuji"};
+        String[] files = {"Golden Glow.webp", "Cozy Corner.webp", "Night City.webp", "Morning Sun.webp", "Brise Lames.webp", "BioGlow.webp", "Deep Forst.webp", "Mountain Village.webp", "Twilight Fuji.webp"};
         for (int i = 0; i < names.length; i++) if (names[i].equals(selected)) return files[i];
-        return "Morning Sun.jpg";
+        return "Morning Sun.webp";
     }
 
     private int topAverage(Bitmap b) {
