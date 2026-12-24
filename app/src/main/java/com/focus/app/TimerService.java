@@ -65,6 +65,8 @@ public class TimerService extends Service {
     // Fires exactly when the study session ends: the ambient sounds stop and the alert plays right after
     private final Runnable ambientStopRunnable = this::onSessionEndReached;
     private final Runnable alarmTimeoutRunnable = this::stopAlarmOnly;
+    /** The alert sound rings for 5 minutes unless the user stops it first. */
+    private static final long ALERT_RING_MS = 5 * 60 * 1000L;
 
     private final SharedPreferences.OnSharedPreferenceChangeListener ambientPrefsListener = (shared, key) -> {
         if ("ambient_play_enabled".equals(key) || "ambient_sound_key".equals(key)
@@ -323,6 +325,7 @@ public class TimerService extends Service {
                     syncAmbientPlayback();
                     postForeground(buildTimerNotification(formatFreeTime(elapsed), true));
                     handler.post(tick);
+                    broadcastWebState();
                     return START_STICKY;
                 }
                 long total = sessionDuration();
@@ -334,6 +337,7 @@ public class TimerService extends Service {
                 syncAmbientPlayback();
                 postForeground(buildTimerNotification(clock(left), true));
                 handler.post(tick);
+                broadcastWebState();
                 return START_STICKY;
             }
         }
@@ -582,7 +586,10 @@ public class TimerService extends Service {
         } else {
             action1Intent.setAction(ACTION_START_STUDY);
         }
-        PendingIntent piAction1 = PendingIntent.getService(this, 102, action1Intent, piFlags);
+        // Works straight from the notification: the service starts the timer without opening the app
+        PendingIntent piAction1 = Build.VERSION.SDK_INT >= 26
+                ? PendingIntent.getForegroundService(this, 102, action1Intent, piFlags)
+                : PendingIntent.getService(this, 102, action1Intent, piFlags);
 
         // Action 2: Stop Alarm
         Intent stopIntent = new Intent(this, TimerService.class);
@@ -824,25 +831,26 @@ public class TimerService extends Service {
             int resId = rawResForSoundKey(soundKey);
             final float vol = prefs != null ? prefs.getFloat("alert_volume", 0.8f) : 0.8f;
 
+            android.net.Uri uri;
             if ("device".equals(soundKey)) {
                 // A tone picked from the phone's own sounds
                 String u = prefs.getString("alert_device_uri", "");
-                android.net.Uri uri = u.isEmpty() ? android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION) : android.net.Uri.parse(u);
-                try { alarmPlayer = MediaPlayer.create(getApplicationContext(), uri); } catch (Exception e) { alarmPlayer = null; }
-                if (alarmPlayer == null) alarmPlayer = MediaPlayer.create(getApplicationContext(), R.raw.sparkle);
-            } else
-            alarmPlayer = MediaPlayer.create(getApplicationContext(), resId);
+                uri = u.isEmpty() ? android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION) : android.net.Uri.parse(u);
+            } else {
+                uri = AlertSound.raw(this, resId);
+            }
+            // Level comes from the app's slider, not from the phone's volume
+            alarmPlayer = AlertSound.create(getApplicationContext(), uri, vol);
+            if (alarmPlayer == null && "device".equals(soundKey)) alarmPlayer = AlertSound.create(getApplicationContext(), AlertSound.raw(this, R.raw.sparkle), vol);
             if (alarmPlayer == null) {
                 stopAlarmOnly();
                 return;
             }
-            alarmPlayer.setVolume(vol, vol);
-            alarmPlayer.setOnCompletionListener(mp -> stopAlarmOnly());
+            // Keeps ringing until the user stops it, at most 5 minutes
+            alarmPlayer.setLooping(true);
             alarmPlayer.setOnErrorListener((mp, what, extra) -> { stopAlarmOnly(); return true; });
             alarmPlayer.start();
-
-            // Maximum 1 minute alert sound duration as specified in Notifications_System.md
-            handler.postDelayed(alarmTimeoutRunnable, 60000L);
+            handler.postDelayed(alarmTimeoutRunnable, ALERT_RING_MS);
         } catch (Exception ignored) {
             stopAlarmOnly();
         }
@@ -867,6 +875,7 @@ public class TimerService extends Service {
             } catch (Exception ignored) {}
             alarmPlayer = null;
         }
+        AlertSound.restore(this);
     }
 
     private void vibrate() {
@@ -1009,7 +1018,9 @@ public class TimerService extends Service {
 
         Intent toggleIntent = new Intent(this, TimerService.class);
         toggleIntent.setAction(isRunning ? ACTION_PAUSE : ACTION_RESUME);
-        PendingIntent piToggle = PendingIntent.getService(this, 1, toggleIntent, piFlags);
+        PendingIntent piToggle = (!isRunning && Build.VERSION.SDK_INT >= 26)
+                ? PendingIntent.getForegroundService(this, 1, toggleIntent, piFlags)
+                : PendingIntent.getService(this, 1, toggleIntent, piFlags);
 
         boolean isFree = prefs != null && "free".equals(prefs.getString("timer_mode", "pomodoro"));
         String statusText;
@@ -1065,7 +1076,7 @@ public class TimerService extends Service {
             java.util.List<Notification.Action> acts = new java.util.ArrayList<>();
             // Right: متابعة / بدء / إيقاف مؤقت
             acts.add(new Notification.Action(isRunning ? R.drawable.ic_pause : R.drawable.ic_play,
-                        isRunning ? "إيقاف مؤقت" : (sessionNotStarted() ? "بدء" : "متابعة"), piToggle));
+                        isRunning ? "إيقاف مؤقت" : (sessionNotStarted() ? "ابدأ" : "متابعة"), piToggle));
             // Middle: hides the notification (it comes back when the app is opened)
             acts.add(new Notification.Action(R.drawable.ic_close_white, "إخفاء الإشعار", piHide));
             // Left: speaker (ambience on / off), no words
@@ -1138,7 +1149,7 @@ public class TimerService extends Service {
                     @Override public void onActionStart(String phase, String timerMode) { handleWebStart(phase, timerMode); }
                     @Override public void onActionSetPhase(String phase) { handleWebSetPhase(phase); }
                     @Override public void onActionPause() { handleWebPause(); }
-                    @Override public void onActionReset() { handleWebReset(); }
+                    @Override public void onActionReset(String scope) { handleWebReset(scope); }
                     @Override public void onActionAddTime(long addSeconds) { handleWebAddTime(addSeconds); }
                     @Override public void onActionSkip() { handleWebSkip(); }
                     @Override public void onActionSetMode(String mode) { handleWebSetMode(mode); }
@@ -1300,29 +1311,53 @@ public class TimerService extends Service {
         broadcastWebState();
     }
 
-    private void handleWebReset() {
+    private void handleWebReset(String scope) {
         boolean isFree = prefs != null && "free".equals(prefs.getString("timer_mode", "pomodoro"));
         handler.removeCallbacks(tick);
         stopAmbientPlayback();
         stopAlarmOnly();
-        if (isFree) {
-            SessionLog.recordFreeIfAny(this, prefs);
-            prefs.edit().putBoolean("running", false).putLong("free_elapsed_ms", 0L).apply();
-            updateTimerNotification(formatFreeTime(0), false);
-        } else {
-            long total = sessionDuration();
-            if (prefs.getInt("phase", 0) == 0) {
-                long now = System.currentTimeMillis();
-                long left = prefs.getBoolean("running", false)
-                        ? Math.max(0, prefs.getLong("end_at", now) - now)
-                        : prefs.getLong("remaining_ms", total);
-                SessionLog.record(this, "focus", Math.max(0, total - left) / 1000, true);
-            }
-            prefs.edit().putBoolean("running", false).putLong("remaining_ms", total)
-                    .putInt("completed_sessions", 0).putInt("completed_cycles", 0).apply();
-            updateTimerNotification(clock(total), false);
-        }
+        applyReset(this, prefs, !"session".equals(scope));
+        updateTimerNotification(isFree ? formatFreeTime(0) : clock(sessionDuration()), false);
         broadcastWebState();
+    }
+
+    /**
+     * Reset from the "إعادة ضبط المؤقت؟" dialog, on the phone or the website.
+     * wholeCycle = back to the first study session with the session dots cleared;
+     * otherwise only the current session goes back to its start. The time already spent is kept in the log.
+     * Nothing starts until the user presses start.
+     */
+    static void applyReset(Context c, SharedPreferences p, boolean wholeCycle) {
+        if (p == null) return;
+        long now = System.currentTimeMillis();
+        boolean running = p.getBoolean("running", false);
+        SharedPreferences.Editor ed = p.edit();
+        if ("free".equals(p.getString("timer_mode", "pomodoro"))) {
+            SessionLog.recordFreeIfAny(c, p);
+            ed.putBoolean("running", false).putLong("free_elapsed_ms", 0L).putLong("free_start_at", 0L);
+            if (wholeCycle) ed.putInt("completed_sessions", 0).putInt("completed_cycles", 0);
+            ed.apply();
+            return;
+        }
+        int phase = p.getInt("phase", 0);
+        long stored = p.getLong("session_duration_ms", 0L);
+        long total = stored > 0 ? stored : resetMinutes(p, phase) * 60000L;
+        long left = running ? Math.max(0, p.getLong("end_at", now) - now) : p.getLong("remaining_ms", total);
+        long spent = Math.max(0, Math.min(total, total - left));
+        String type = phase == 0 ? "focus" : (phase == 1 ? "short_break" : "long_break");
+        SessionLog.record(c, type, spent / 1000, true);
+        int next = wholeCycle ? 0 : phase;
+        long d = resetMinutes(p, next) * 60000L;
+        ed.putInt("phase", next).putBoolean("running", false).putLong("end_at", 0L)
+                .putLong("remaining_ms", d).putLong("session_duration_ms", d);
+        if (wholeCycle) ed.putInt("completed_sessions", 0).putInt("completed_cycles", 0);
+        ed.apply();
+    }
+
+    private static int resetMinutes(SharedPreferences p, int phase) {
+        if (phase == 0) return p.getInt("study_minutes", 25);
+        if (phase == 1) return p.getInt("short_minutes", 5);
+        return p.getInt("long_minutes", 15);
     }
 
     private void handleWebAddTime(long addSeconds) {

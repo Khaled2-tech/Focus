@@ -51,6 +51,7 @@ public class MainActivity extends Activity {
     private Button startButton;
     private TimerRing timerRing;
     private FrameLayout ringFrame;
+    private int ringSizePx;
     private LinearLayout controls;
     private FrameLayout ambientBtn;
     private ImageView ambientIcon;
@@ -454,6 +455,7 @@ public class MainActivity extends Activity {
         int avail = dm.heightPixels - status - reserved;
         int ringSize = Math.min(dp(compact ? 165 : 190), Math.min((int) (dm.widthPixels * 0.58f), Math.max(dp(130), avail)));
         ringFrame = new FrameLayout(this);
+        ringSizePx = ringSize;
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(ringSize, ringSize);
         rp.topMargin = dp(compact ? 6 : 12);
         rp.bottomMargin = dp(compact ? 6 : 8);
@@ -465,6 +467,8 @@ public class MainActivity extends Activity {
         center.setGravity(Gravity.CENTER);
         timerText = label("25:00", compact ? 36 : 42, "#FFFFFF");
         timerText.setTypeface(jakartaBold);
+        timerText.setSingleLine(true);
+        timerText.setMaxLines(1);
         if (Build.VERSION.SDK_INT >= 21) timerText.setLetterSpacing(-0.03f);
         center.addView(timerText);
         totalText = label("من 25:00", compact ? 13 : 14, "#F5F2FF");
@@ -764,146 +768,145 @@ public class MainActivity extends Activity {
             dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         }
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        root.setGravity(Gravity.CENTER_HORIZONTAL);
-        root.setPadding(dp(22), dp(22), dp(22), dp(20));
-
+        FrameLayout frame = new FrameLayout(this);
         GradientDrawable bg = new GradientDrawable();
         bg.setShape(GradientDrawable.RECTANGLE);
         bg.setColor(Color.argb(245, 24, 18, 48));
         bg.setCornerRadius(dp(24));
         bg.setStroke(dp(1.5f), Color.argb(120, 142, 117, 232));
-        root.setBackground(bg);
+        frame.setBackground(bg);
 
-        // Circular badge with rotate_cw icon
-        FrameLayout iconBadge = new FrameLayout(this);
-        GradientDrawable badgeBg = new GradientDrawable();
-        badgeBg.setShape(GradientDrawable.OVAL);
-        badgeBg.setColor(Color.parseColor("#4B34A2"));
-        badgeBg.setStroke(dp(1.5f), Color.parseColor("#8C70E6"));
-        iconBadge.setBackground(badgeBg);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        root.setGravity(Gravity.CENTER_HORIZONTAL);
+        root.setPadding(dp(20), dp(26), dp(20), dp(20));
+        frame.addView(root, new FrameLayout.LayoutParams(-1, -2));
 
-        ImageView dialogIcon = new ImageView(this);
-        dialogIcon.setImageResource(R.drawable.rotate_cw);
-        dialogIcon.setColorFilter(Color.WHITE);
-        FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(dp(22), dp(22));
-        dlp.gravity = Gravity.CENTER;
-        iconBadge.addView(dialogIcon, dlp);
+        // × top right: closes the dialog
+        ImageView close = new ImageView(this);
+        close.setImageResource(R.drawable.ic_close_white);
+        close.setColorFilter(Color.argb(210, 255, 255, 255));
+        close.setPadding(dp(7), dp(7), dp(7), dp(7));
+        GradientDrawable closeBg = new GradientDrawable();
+        closeBg.setShape(GradientDrawable.OVAL);
+        closeBg.setColor(Color.argb(30, 255, 255, 255));
+        close.setBackground(closeBg);
+        close.setContentDescription("إغلاق");
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(dp(32), dp(32));
+        clp.gravity = Gravity.TOP | Gravity.RIGHT;
+        clp.topMargin = dp(10);
+        clp.rightMargin = dp(10);
+        frame.addView(close, clp);
 
-        LinearLayout.LayoutParams ibp = new LinearLayout.LayoutParams(dp(48), dp(48));
-        ibp.bottomMargin = dp(14);
-        root.addView(iconBadge, ibp);
+        TextView title = new TextView(this);
+        title.setText("إعادة ضبط المؤقت؟");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(19);
+        title.setTypeface(cairoSemi);
+        title.setGravity(Gravity.CENTER);
+        root.addView(title, new LinearLayout.LayoutParams(-2, -2));
 
-        // Confirmation question
-        TextView msg = new TextView(this);
-        msg.setText("هل تود إعادة ضبط المؤقت الحالي؟");
-        msg.setTextColor(Color.WHITE);
-        msg.setTextSize(16);
-        msg.setTypeface(cairoSemi);
-        msg.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(-2, -2);
-        mlp.bottomMargin = dp(20);
-        root.addView(msg, mlp);
+        TextView note = new TextView(this);
+        note.setText("هل تود إعادة ضبط الدورة بأكملها أم هذه الجلسة فقط؟");
+        note.setTextColor(Color.parseColor("#C9C2EE"));
+        note.setTextSize(13);
+        note.setTypeface(cairoMedium);
+        note.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(-2, -2);
+        nlp.topMargin = dp(6);
+        nlp.bottomMargin = dp(18);
+        root.addView(note, nlp);
 
-        // Action buttons row
-        LinearLayout buttons = new LinearLayout(this);
-        buttons.setOrientation(LinearLayout.HORIZONTAL);
-        buttons.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        buttons.setGravity(Gravity.CENTER);
+        // Two squares: هذه الجلسة (right) / الدورة بالكامل (left)
+        LinearLayout choices = new LinearLayout(this);
+        choices.setOrientation(LinearLayout.HORIZONTAL);
+        choices.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        int dialogWidth = Math.min(dp(320), (int) (getResources().getDisplayMetrics().widthPixels * 0.88f));
+        int square = Math.max(dp(96), (dialogWidth - dp(40) - dp(12)) / 2);
+        View sessionTile = resetChoiceTile("هذه الجلسة", R.drawable.rotate_cw, false);
+        View cycleTile = resetChoiceTile("الدورة بالكامل", R.drawable.ic_sessions_cycle, true);
+        LinearLayout.LayoutParams s1 = new LinearLayout.LayoutParams(0, square, 1);
+        s1.leftMargin = dp(6);
+        choices.addView(sessionTile, s1);
+        LinearLayout.LayoutParams s2 = new LinearLayout.LayoutParams(0, square, 1);
+        s2.rightMargin = dp(6);
+        choices.addView(cycleTile, s2);
+        root.addView(choices, new LinearLayout.LayoutParams(-1, -2));
 
-        // Reset button
-        Button confirmBtn = new Button(this);
-        confirmBtn.setText("إعادة الضبط");
-        confirmBtn.setAllCaps(false);
-        confirmBtn.setTextSize(14);
-        confirmBtn.setTypeface(cairoSemi);
-        confirmBtn.setTextColor(Color.WHITE);
-        confirmBtn.setIncludeFontPadding(false);
-        GradientDrawable confirmBg = new GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{Color.parseColor("#6A45F8"), Color.parseColor("#4D36D6")}
-        );
-        confirmBg.setCornerRadius(dp(20));
-        confirmBtn.setBackground(confirmBg);
-        confirmBtn.setMinHeight(0);
-        confirmBtn.setMinimumHeight(0);
-        confirmBtn.setPadding(dp(12), 0, dp(12), 0);
-        LinearLayout.LayoutParams cbp = new LinearLayout.LayoutParams(0, dp(44), 1);
-        cbp.setMargins(dp(4), 0, dp(4), 0);
-        buttons.addView(confirmBtn, cbp);
+        close.setOnClickListener(v -> dialog.dismiss());
+        sessionTile.setOnClickListener(v -> { performTimerReset(false); dialog.dismiss(); });
+        cycleTile.setOnClickListener(v -> { performTimerReset(true); dialog.dismiss(); });
 
-        // Cancel button
-        Button cancelBtn = new Button(this);
-        cancelBtn.setText("إلغاء");
-        cancelBtn.setAllCaps(false);
-        cancelBtn.setTextSize(14);
-        cancelBtn.setTypeface(cairoMedium);
-        cancelBtn.setTextColor(Color.parseColor("#E0DAF5"));
-        cancelBtn.setIncludeFontPadding(false);
-        GradientDrawable cancelBg = new GradientDrawable();
-        cancelBg.setColor(Color.argb(70, 255, 255, 255));
-        cancelBg.setCornerRadius(dp(20));
-        cancelBg.setStroke(dp(1), Color.argb(120, 255, 255, 255));
-        cancelBtn.setBackground(cancelBg);
-        cancelBtn.setMinHeight(0);
-        cancelBtn.setMinimumHeight(0);
-        cancelBtn.setPadding(dp(12), 0, dp(12), 0);
-        LinearLayout.LayoutParams canp = new LinearLayout.LayoutParams(0, dp(44), 1);
-        canp.setMargins(dp(4), 0, dp(4), 0);
-        buttons.addView(cancelBtn, canp);
-
-        root.addView(buttons, new LinearLayout.LayoutParams(-1, -2));
-
-        cancelBtn.setOnClickListener(v -> dialog.dismiss());
-        confirmBtn.setOnClickListener(v -> {
-            performTimerReset();
-            dialog.dismiss();
-        });
-
-        dialog.setContentView(root);
+        dialog.setContentView(frame);
         if (dialog.getWindow() != null) {
-            int dialogWidth = Math.min(dp(320), (int) (getResources().getDisplayMetrics().widthPixels * 0.88f));
             dialog.getWindow().setLayout(dialogWidth, WindowManager.LayoutParams.WRAP_CONTENT);
         }
         dialog.show();
     }
 
-    private void performTimerReset() {
-        SessionLog.recordFreeIfAny(this, prefs);
-        stopCurrent();
-        try {
-            TimerService.stopAlarmNow(this);
-        } catch (Exception ignored) {}
-        boolean isFree = prefs != null && "free".equals(prefs.getString("timer_mode", "pomodoro"));
-        if (isFree) {
-            if (prefs != null) {
-                prefs.edit()
-                        .putLong("free_elapsed_ms", 0L)
-                        .putLong("free_start_at", 0L)
-                        .putBoolean("running", false)
-                        .apply();
-            }
-            running = false;
-            if (timerText != null) timerText.setText(formatFreeTime(0));
-            if (startButton != null) startButton.setText("ابدأ");
-            sync();
-            return;
+    /** One square choice in the reset dialog, in Focus colours. */
+    private View resetChoiceTile(String text, int icon, boolean primary) {
+        LinearLayout tile = new LinearLayout(this);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setGravity(Gravity.CENTER);
+        tile.setPadding(dp(8), dp(10), dp(8), dp(10));
+        GradientDrawable tb;
+        if (primary) {
+            tb = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{Color.parseColor("#6A45F8"), Color.parseColor("#4D36D6")});
+        } else {
+            tb = new GradientDrawable();
+            tb.setColor(Color.argb(60, 255, 255, 255));
+            tb.setStroke(dp(1), Color.argb(110, 255, 255, 255));
         }
-        long d = durationFor(phase);
-        if (prefs != null) {
-            prefs.edit()
-                    .putInt("completed_sessions", 0)
-                    .putInt("completed_cycles", 0)
-                    .putLong("remaining_ms", d)
-                    .putLong("session_duration_ms", d)
-                    .putBoolean("running", false)
-                    .putLong("end_at", 0)
-                    .apply();
-        }
+        tb.setCornerRadius(dp(18));
+        tile.setBackground(tb);
+        tile.setClickable(true);
+        tile.setFocusable(true);
+
+        FrameLayout badge = new FrameLayout(this);
+        GradientDrawable bb = new GradientDrawable();
+        bb.setShape(GradientDrawable.OVAL);
+        bb.setColor(primary ? Color.argb(60, 255, 255, 255) : Color.parseColor("#4B34A2"));
+        badge.setBackground(bb);
+        ImageView iv = new ImageView(this);
+        iv.setImageResource(icon);
+        iv.setColorFilter(Color.WHITE);
+        FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(dp(20), dp(20));
+        ilp.gravity = Gravity.CENTER;
+        badge.addView(iv, ilp);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        blp.bottomMargin = dp(10);
+        tile.addView(badge, blp);
+
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextColor(Color.WHITE);
+        tv.setTextSize(15);
+        tv.setTypeface(cairoSemi);
+        tv.setGravity(Gravity.CENTER);
+        tv.setIncludeFontPadding(false);
+        tile.addView(tv, new LinearLayout.LayoutParams(-2, -2));
+        return tile;
+    }
+
+    /** wholeCycle: back to the first study session and the dots cleared; otherwise only this session restarts. */
+    private void performTimerReset(boolean wholeCycle) {
+        if (prefs == null) return;
+        boolean wasRunning = running;
+        try { TimerService.stopAlarmNow(this); } catch (Exception ignored) {}
+        TimerService.applyReset(this, prefs, wholeCycle);
         running = false;
-        if (timerRing != null) {
+        stopTicker();
+        // Refresh the service so the notification and the website show the reset
+        if (wasRunning || FocusWebServer.isServerUp()) {
+            try {
+                Intent refresh = new Intent(this, TimerService.class);
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(refresh); else startService(refresh);
+            } catch (Exception ignored) {}
+        }
+        if (timerRing != null && timerRing.getVisibility() == View.VISIBLE) {
             timerRing.animateToFraction(1.0f, 400, new DecelerateInterpolator());
         }
         sync();
@@ -927,6 +930,12 @@ public class MainActivity extends Activity {
             if (v == null) continue;
             LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) v.getLayoutParams();
             if (lp.weight != w) { lp.weight = w; v.setLayoutParams(lp); }
+        }
+        // Free focus has no ring: give the time the full width so hours fit on one line
+        if (ringFrame != null && ringSizePx > 0) {
+            LinearLayout.LayoutParams rl = (LinearLayout.LayoutParams) ringFrame.getLayoutParams();
+            int w = center ? LinearLayout.LayoutParams.MATCH_PARENT : ringSizePx;
+            if (rl.width != w) { rl.width = w; ringFrame.setLayoutParams(rl); }
         }
         if (timerPanel != null) {
             LinearLayout.LayoutParams tp = (LinearLayout.LayoutParams) timerPanel.getLayoutParams();

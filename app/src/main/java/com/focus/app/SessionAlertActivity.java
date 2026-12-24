@@ -249,7 +249,7 @@ public class SessionAlertActivity extends Activity {
 
         btnExtra.setOnClickListener(v -> onExtraTimeClicked());
 
-        // Button 2: ايقاف
+        // Button 2: إيقاف
         LinearLayout btnStop = new LinearLayout(this);
         btnStop.setOrientation(LinearLayout.HORIZONTAL);
         btnStop.setGravity(Gravity.CENTER);
@@ -261,7 +261,7 @@ public class SessionAlertActivity extends Activity {
         btnStop.setBackground(btnStopBg);
 
         TextView stopText = new TextView(this);
-        stopText.setText("ايقاف");
+        stopText.setText("إيقاف");
         stopText.setTextColor(Color.WHITE);
         stopText.setTextSize(15);
         stopText.setTypeface(cairoBold);

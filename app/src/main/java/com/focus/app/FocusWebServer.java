@@ -30,7 +30,8 @@ public class FocusWebServer extends NanoWSD {
         void onActionStart(String phase, String timerMode);
         void onActionSetPhase(String phase);
         void onActionPause();
-        void onActionReset();
+        /** scope: "session" = this session only, "cycle" = the whole cycle. */
+        void onActionReset(String scope);
         void onActionAddTime(long addSeconds);
         void onActionSkip();
         void onActionSetMode(String mode);
@@ -164,7 +165,7 @@ public class FocusWebServer extends NanoWSD {
         suppressAlertUntil = System.currentTimeMillis() + 600;
         SharedPreferences.Editor ed = p.edit().putLong("alert_changed_at", at);
         String key = o.optString("key", "");
-        if (ALERT_KEYS.contains(key)) ed.putString("alert_sound_key", key);
+        if (ALERT_KEYS.contains(key)) ed.putString("alert_sound_key", key).putString("alert_app_sound_key", key);
         if (o.has("volume")) {
             int v = Math.max(0, Math.min(100, o.optInt("volume", 80)));
             ed.putInt("alert_volume_percent", v).putFloat("alert_volume", v / 100f);
@@ -517,7 +518,7 @@ public class FocusWebServer extends NanoWSD {
                         listener.onActionPause();
                         break;
                     case "ACTION_RESET":
-                        listener.onActionReset();
+                        listener.onActionReset(payload != null ? payload.optString("scope", "cycle") : "cycle");
                         break;
                     case "ACTION_ADD_TIME":
                         long secs = payload != null ? payload.optLong("seconds", 300) : 300;
