@@ -934,8 +934,8 @@ public class MainActivity extends Activity {
         // Free focus has no ring: give the time the full width so hours fit on one line
         if (ringFrame != null && ringSizePx > 0) {
             LinearLayout.LayoutParams rl = (LinearLayout.LayoutParams) ringFrame.getLayoutParams();
-            int w = center ? LinearLayout.LayoutParams.MATCH_PARENT : ringSizePx;
-            if (rl.width != w) { rl.width = w; ringFrame.setLayoutParams(rl); }
+            int fw = center ? LinearLayout.LayoutParams.MATCH_PARENT : ringSizePx;
+            if (rl.width != fw) { rl.width = fw; ringFrame.setLayoutParams(rl); }
         }
         if (timerPanel != null) {
             LinearLayout.LayoutParams tp = (LinearLayout.LayoutParams) timerPanel.getLayoutParams();
