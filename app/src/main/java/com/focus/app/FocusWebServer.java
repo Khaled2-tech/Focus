@@ -60,6 +60,7 @@ public class FocusWebServer extends NanoWSD {
         mainHandler.removeCallbacks(keepAlive);
         mainHandler.removeCallbacks(ambientBroadcast);
         mainHandler.removeCallbacks(alertBroadcast);
+        mainHandler.removeCallbacks(restBroadcast);
         super.stop();
     }
 
@@ -102,7 +103,8 @@ public class FocusWebServer extends NanoWSD {
     }
 
     /* ---------- ambience + alert sound shared with the website (the newest change wins) ---------- */
-    private volatile long suppressAmbientUntil = 0, suppressAlertUntil = 0;
+    private volatile long suppressAmbientUntil = 0, suppressAlertUntil = 0, suppressRestUntil = 0;
+    private final Runnable restBroadcast = () -> sendToAll(restStateMsg());
 
     private final Runnable ambientBroadcast = () -> sendToAll(ambientStateMsg());
     private final Runnable alertBroadcast = () -> sendToAll(alertStateMsg());
@@ -120,8 +122,47 @@ public class FocusWebServer extends NanoWSD {
             sp.edit().putLong("alert_changed_at", now).apply();
             mainHandler.removeCallbacks(alertBroadcast);
             mainHandler.postDelayed(alertBroadcast, 120);
+        } else if (key.equals("rest_enabled") || key.equals("rest_days")) {
+            if (now < suppressRestUntil) return;
+            sp.edit().putLong("rest_changed_at", now).apply();
+            mainHandler.removeCallbacks(restBroadcast);
+            mainHandler.postDelayed(restBroadcast, 120);
         }
     };
+
+    /** "أيام الراحة": on / off and the chosen days, shared with the website. */
+    private String restStateMsg() {
+        try {
+            SharedPreferences p = prefs();
+            JSONObject o = new JSONObject();
+            o.put("enabled", p.getBoolean("rest_enabled", false));
+            JSONArray days = new JSONArray();
+            for (int d : RestDays.parse(p.getString("rest_days", ""))) days.put(d);
+            o.put("days", days);
+            o.put("changedAt", p.getLong("rest_changed_at", 0L));
+            return simpleMsg("REST_STATE", o);
+        } catch (Exception e) { return null; }
+    }
+
+    /** Rest days set on the website (only if newer than the phone's last change). */
+    private void applyWebRest(JSONObject o) {
+        if (o == null) return;
+        SharedPreferences p = prefs();
+        long at = o.optLong("changedAt", System.currentTimeMillis());
+        if (at <= p.getLong("rest_changed_at", 0L)) { sendToAll(restStateMsg()); return; }
+        suppressRestUntil = System.currentTimeMillis() + 600;
+        java.util.List<Integer> days = new java.util.ArrayList<>();
+        JSONArray arr = o.optJSONArray("days");
+        if (arr != null) for (int i = 0; i < arr.length(); i++) {
+            int d = arr.optInt(i, -1);
+            if (d >= 0 && d <= 6 && !days.contains(d)) days.add(d);
+        }
+        p.edit().putLong("rest_changed_at", at)
+                .putBoolean("rest_enabled", o.optBoolean("enabled", false))
+                .putString("rest_days", RestDays.join(days)).apply();
+        // No reminder on the new rest days
+        try { ReminderScheduler.schedule(context); } catch (Exception ignored) {}
+    }
 
     private String ambientStateMsg() {
         try {
@@ -278,6 +319,7 @@ public class FocusWebServer extends NanoWSD {
         sendHistory(socket);
         sendToOne(socket, ambientStateMsg());
         sendToOne(socket, alertStateMsg());
+        sendToOne(socket, restStateMsg());
     }
 
     /** Full session history (phone + tablet) for the Overview page. */
@@ -480,6 +522,10 @@ public class FocusWebServer extends NanoWSD {
             }
             if ("ALERT_SETTINGS".equals(type)) {
                 applyWebAlert(payload);
+                return;
+            }
+            if ("REST_SETTINGS".equals(type)) {
+                applyWebRest(payload);
                 return;
             }
             if ("PING".equals(type)) {

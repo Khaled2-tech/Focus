@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "أيام الراحة": rest_day.svg (calendar with REST), white background removed, thicker lines so it reads at 24dp -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="260" android:viewportHeight="260">
+    <group android:translateX="10">
+        <path android:fillColor="#00000000" android:strokeColor="#A88BFF" android:strokeWidth="14"
+            android:strokeLineJoin="round"
+            android:pathData="M50,34 L190,34 A24,24 0 0 1 214,58 L214,216 A24,24 0 0 1 190,240 L50,240 A24,24 0 0 1 26,216 L26,58 A24,24 0 0 1 50,34 Z" />
+        <path android:fillColor="#A88BFF" android:fillType="evenOdd"
+            android:pathData="M26,56 A22,22 0 0 1 48,34 L192,34 A22,22 0 0 1 214,56 L214,96 L26,96 Z M69,13 A10,10 0 0 0 59,23 L59,47 A10,10 0 0 0 69,57 A10,10 0 0 0 79,47 L79,23 A10,10 0 0 0 69,13 Z M120,13 A10,10 0 0 0 110,23 L110,47 A10,10 0 0 0 120,57 A10,10 0 0 0 130,47 L130,23 A10,10 0 0 0 120,13 Z M171,13 A10,10 0 0 0 161,23 L161,47 A10,10 0 0 0 171,57 A10,10 0 0 0 181,47 L181,23 A10,10 0 0 0 171,13 Z" />
+        <path android:fillColor="#00000000" android:strokeColor="#A88BFF" android:strokeWidth="12"
+            android:pathData="M69,13 A10,10 0 0 0 59,23 L59,47 A10,10 0 0 0 69,57 A10,10 0 0 0 79,47 L79,23 A10,10 0 0 0 69,13 Z M120,13 A10,10 0 0 0 110,23 L110,47 A10,10 0 0 0 120,57 A10,10 0 0 0 130,47 L130,23 A10,10 0 0 0 120,13 Z M171,13 A10,10 0 0 0 161,23 L161,47 A10,10 0 0 0 171,57 A10,10 0 0 0 181,47 L181,23 A10,10 0 0 0 171,13 Z" />
+        <path android:fillColor="#00000000" android:strokeColor="#A88BFF" android:strokeWidth="10"
+            android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M55,158 L55,123 L71,123 A10,9.5 0 0 1 71,142 L55,142 M68,142 L80,158 M114,123 L95,123 L95,158 L114,158 M95,140 L111,140 M149,128 C146,122 130,121 129,130 C128,139 151,139 150,150 C149,159 132,160 128,153 M163,123 L189,123 M176,123 L176,158" />
+        <path android:fillColor="#00000000" android:strokeColor="#A88BFF" android:strokeWidth="9"
+            android:pathData="M52.5,185 L63.5,185 A6.5,6.5 0 0 1 70,191.5 L70,205.5 A6.5,6.5 0 0 1 63.5,212 L52.5,212 A6.5,6.5 0 0 1 46,205.5 L46,191.5 A6.5,6.5 0 0 1 52.5,185 Z M93.5,185 L104.5,185 A6.5,6.5 0 0 1 111,191.5 L111,205.5 A6.5,6.5 0 0 1 104.5,212 L93.5,212 A6.5,6.5 0 0 1 87,205.5 L87,191.5 A6.5,6.5 0 0 1 93.5,185 Z M135.5,185 L146.5,185 A6.5,6.5 0 0 1 153,191.5 L153,205.5 A6.5,6.5 0 0 1 146.5,212 L135.5,212 A6.5,6.5 0 0 1 129,205.5 L129,191.5 A6.5,6.5 0 0 1 135.5,185 Z M176.5,185 L187.5,185 A6.5,6.5 0 0 1 194,191.5 L194,205.5 A6.5,6.5 0 0 1 187.5,212 L176.5,212 A6.5,6.5 0 0 1 170,205.5 L170,191.5 A6.5,6.5 0 0 1 176.5,185 Z" />
+    </group>
+</vector>

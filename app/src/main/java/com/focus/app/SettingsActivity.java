@@ -37,6 +37,13 @@ import com.bumptech.glide.load.DecodeFormat;
 import com.bumptech.glide.request.RequestOptions;
 
 public class SettingsActivity extends Activity {
+    /** Which page of the settings list this screen shows (none = the list itself). */
+    public static final String EXTRA_PAGE = "page";
+    public static final String PAGE_TIMER = "timer", PAGE_THEMES = "themes", PAGE_REMINDER = "reminder",
+            PAGE_OVERVIEW = "overview", PAGE_TIMELINE = "timeline", PAGE_REST = "rest",
+            PAGE_DATA = "data", PAGE_CONNECTION = "connection";
+    private String pageKey;
+
     public static class AlertSoundItem {
         public final String key;
         public final String name;
@@ -140,6 +147,7 @@ public class SettingsActivity extends Activity {
     private final SharedPreferences.OnSharedPreferenceChangeListener syncListener = (sp, key) -> {
         if ("ambient_changed_at".equals(key)) runOnUiThread(this::refreshAmbientFromPrefs);
         else if ("alert_changed_at".equals(key)) runOnUiThread(this::refreshAlertUi);
+        else if ("rest_changed_at".equals(key)) runOnUiThread(this::refreshRestUi);
     };
     private ImageView ambientPlayIcon;
 
@@ -355,6 +363,7 @@ public class SettingsActivity extends Activity {
             decor.setSystemUiVisibility(flags);
         }
 
+        pageKey = getIntent() != null ? getIntent().getStringExtra(EXTRA_PAGE) : null;
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(bgColor);
 
@@ -365,25 +374,64 @@ public class SettingsActivity extends Activity {
         scroll.addView(page);
         root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
 
+        buildHeader(page, isDark);
+        setContentView(root);
+
+        if (pageKey == null) buildMenu(page);
+        else switch (pageKey) {
+            case PAGE_TIMER: buildTimerPage(page); break;
+            case PAGE_THEMES: buildThemeCard(page); break;
+            case PAGE_REMINDER: buildReminderCard(page); break;
+            case PAGE_OVERVIEW: buildOverviewPage(page); break;
+            case PAGE_TIMELINE: buildTimelinePage(page); break;
+            case PAGE_REST: buildRestPage(page); break;
+            case PAGE_DATA: buildDataCard(page); break;
+            case PAGE_CONNECTION: buildSiteConnectionCard(page); updateSiteConnectionState(); break;
+            default: pageKey = null; buildMenu(page);
+        }
+        page.setFocusableInTouchMode(true);
+    }
+
+    private String pageTitle() {
+        if (pageKey == null) return "الإعدادات";
+        switch (pageKey) {
+            case PAGE_TIMER: return "المؤقت";
+            case PAGE_THEMES: return "السمات";
+            case PAGE_REMINDER: return "التذكير";
+            case PAGE_OVERVIEW: return "نظرة عامة";
+            case PAGE_TIMELINE: return "الخط الزمني";
+            case PAGE_REST: return "أيام الراحة";
+            case PAGE_DATA: return "تصدير البيانات";
+            case PAGE_CONNECTION: return "الاتصال بالموقع";
+            default: return "الإعدادات";
+        }
+    }
+
+    /** Back arrow on the right, page name in the middle, «حفظ» on the left only on the timer page. */
+    private void buildHeader(LinearLayout page, boolean isDark) {
         FrameLayout header = new FrameLayout(this);
         header.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
 
-        TextView title = txt("الإعدادات", compact ? 22 : 26, isDark ? "#FFFFFF" : "#1B1E38", true);
+        TextView title = txt(pageTitle(), compact ? 22 : 26, isDark ? "#FFFFFF" : "#1B1E38", true);
         title.setGravity(Gravity.CENTER);
         FrameLayout.LayoutParams titleLp = new FrameLayout.LayoutParams(-2, -2);
         titleLp.gravity = Gravity.CENTER;
         header.addView(title, titleLp);
 
-        TextView save = txt("حفظ", 16, "#FFFFFF", true);
-        save.setGravity(Gravity.CENTER);
-        save.setBackground(rounded(c("#5146D8"), 17, 0));
-        FrameLayout.LayoutParams saveLp = new FrameLayout.LayoutParams(dp(64), dp(46));
-        saveLp.gravity = Gravity.LEFT | Gravity.CENTER_VERTICAL;
-        header.addView(save, saveLp);
+        if (PAGE_TIMER.equals(pageKey)) {
+            TextView save = txt("حفظ", 16, "#FFFFFF", true);
+            save.setGravity(Gravity.CENTER);
+            save.setBackground(rounded(c("#5146D8"), 17, 0));
+            FrameLayout.LayoutParams saveLp = new FrameLayout.LayoutParams(dp(64), dp(46));
+            saveLp.gravity = Gravity.LEFT | Gravity.CENTER_VERTICAL;
+            header.addView(save, saveLp);
+            save.setOnClickListener(v -> saveSettings());
+        }
 
         ImageView back = new ImageView(this);
         back.setImageResource(R.drawable.ic_chevron_left);
         back.setPadding(dp(10), dp(10), dp(10), dp(10));
+        back.setContentDescription("رجوع");
         if (isDark) {
             back.setBackground(rounded(Color.argb(95, 255, 255, 255), 17, 1));
             back.setColorFilter(Color.WHITE);
@@ -394,11 +442,13 @@ public class SettingsActivity extends Activity {
         FrameLayout.LayoutParams backLp = new FrameLayout.LayoutParams(dp(44), dp(46));
         backLp.gravity = Gravity.RIGHT | Gravity.CENTER_VERTICAL;
         header.addView(back, backLp);
+        back.setOnClickListener(v -> onBackPressed());
 
         page.addView(header, new LinearLayout.LayoutParams(-1, dp(46)));
-        save.setOnClickListener(v -> saveSettings());
-        back.setOnClickListener(v -> finish());
+    }
 
+    /** المؤقت: مدد الجلسات، وضع المؤقت، الانتقال التلقائي، الأجواء، صوت التنبيه (same cards as before). */
+    private void buildTimerPage(LinearLayout page) {
         // 1. مدة الجلسات
         LinearLayout durations = card(page);
         sectionTitle(durations, "مدة الجلسات", R.drawable.ic_clock);
@@ -666,28 +716,10 @@ public class SettingsActivity extends Activity {
             }
         });
 
-        setContentView(root);
-        // Light first frame: the top cards show at once, the heavier cards are added one step at a time after.
-        final View decorView = getWindow().getDecorView();
-        decorView.post(() -> {
-            if (isFinishing()) return;
-            buildThemeCard(page);
-            decorView.post(() -> {
-                if (isFinishing()) return;
-                // 4.5 التذكير (قبل بطاقة الاتصال بالموقع)
-                buildReminderCard(page);
-                // 4.6 تصدير البيانات (بعد بطاقة التذكير)
-                buildDataCard(page);
-                // 5. الاتصال بالموقع (آخر بطاقة)
-                buildSiteConnectionCard(page);
-                updateSiteConnectionState();
-            });
-        });
         study.clearFocus();
         shortBreak.clearFocus();
         longBreak.clearFocus();
         cycle.clearFocus();
-        page.setFocusableInTouchMode(true);
     }
 
     /** 4. السمة: built after the first frame so opening settings stays light. */
@@ -838,6 +870,7 @@ public class SettingsActivity extends Activity {
     }
 
     private static final int REQ_REMINDER_SOUND = 204;
+    private TextView reminderRestNote;
     private TextView reminderTimeText;
     private TextView reminderSoundText;
 
@@ -869,6 +902,15 @@ public class SettingsActivity extends Activity {
         sub.setGravity(Gravity.RIGHT);
         sub.setLineSpacing(dp(3), 1f);
         box.addView(sub, lp(-1, -2));
+
+        // Rest days get no reminder
+        reminderRestNote = txt("", compact ? 12 : 13, "#C4B8FF", false);
+        reminderRestNote.setGravity(Gravity.RIGHT);
+        reminderRestNote.setCompoundDrawablePadding(dp(6));
+        LinearLayout.LayoutParams rnp = lp(-1, -2);
+        rnp.topMargin = dp(6);
+        box.addView(reminderRestNote, rnp);
+        refreshReminderRestNote();
 
         LinearLayout rows = vertical();
         box.addView(rows, lp(-1, -2));
@@ -1248,6 +1290,8 @@ public class SettingsActivity extends Activity {
         super.onResume();
         siteHandler.removeCallbacks(siteRefresh);
         siteHandler.post(siteRefresh);
+        if (PAGE_OVERVIEW.equals(pageKey)) renderOverview();
+        if (PAGE_TIMELINE.equals(pageKey)) renderTimeline();
     }
 
     @Override protected void onPause() {
@@ -1453,10 +1497,7 @@ public class SettingsActivity extends Activity {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
             @Override public void afterTextChanged(Editable s) {
-                try {
-                    int val = Integer.parseInt(s.toString().trim());
-                    if (val >= 1 && val <= 600) prefs.edit().putInt(key, val).apply();
-                } catch (Exception ignored) {}
+                // Saved only with «حفظ» (leaving without saving asks first)
             }
         });
         return col;
@@ -1998,6 +2039,7 @@ public class SettingsActivity extends Activity {
 
     @Override protected void onDestroy() {
         try { prefs.unregisterOnSharedPreferenceChangeListener(syncListener); } catch (Exception ignored) {}
+        rmHandler.removeCallbacks(rmTick);
         stopAlertPreview();
         if (previewPlayer != null) {
             try { previewPlayer.stop(); previewPlayer.release(); } catch (Exception ignored) {}
@@ -2007,5 +2049,839 @@ public class SettingsActivity extends Activity {
         // Leaving settings: thumbnails are released, only the selected theme stays in RAM.
         try { Glide.get(this).clearMemory(); } catch (Exception ignored) {}
         super.onDestroy();
+    }
+
+    /* =====================================================================
+       Settings list (Inset Grouped, One UI style) and the new pages
+       ===================================================================== */
+
+    private Typeface faceText, faceBold, faceDigits;
+
+    private Typeface asset(String name, Typeface fallback) {
+        try { return Typeface.createFromAsset(getAssets(), name); } catch (Exception e) { return fallback; }
+    }
+
+    /** Same fonts as the website: Tajawal for Arabic text, Archivo for numbers. Loaded only by the pages that use them. */
+    private void loadFonts() {
+        if (faceText != null) return;
+        faceText = asset("Tajawal-Medium.ttf", Typeface.DEFAULT);
+        faceBold = asset("Tajawal-Bold.ttf", Typeface.DEFAULT_BOLD);
+        faceDigits = asset("Archivo-ExtraBold.ttf", Typeface.DEFAULT_BOLD);
+    }
+
+    /** "4H 30M", "4H", "45M", "0M" */
+    public static String hm(long seconds) {
+        long m = Math.round(Math.max(0, seconds) / 60.0);
+        long h = m / 60, r = m % 60;
+        if (h > 0 && r > 0) return h + "H " + r + "M";
+        if (h > 0) return h + "H";
+        return r + "M";
+    }
+
+    private void open(String key) {
+        Intent i = new Intent(this, SettingsActivity.class);
+        i.putExtra(EXTRA_PAGE, key);
+        startActivity(i);
+    }
+
+    private void buildMenu(LinearLayout page) {
+        LinearLayout g1 = menuGroup(page);
+        menuRow(g1, "المؤقت", R.drawable.ic_timer_settings, PAGE_TIMER, true);
+        menuRow(g1, "السمات", R.drawable.ic_palette, PAGE_THEMES, false);
+        menuRow(g1, "التذكير", R.drawable.ic_alarm, PAGE_REMINDER, false);
+
+        LinearLayout g2 = menuGroup(page);
+        menuRow(g2, "نظرة عامة", R.drawable.ic_overview, PAGE_OVERVIEW, true);
+        menuRow(g2, "الخط الزمني", R.drawable.ic_timeline, PAGE_TIMELINE, false);
+        menuRow(g2, "أيام الراحة", R.drawable.ic_rest_day, PAGE_REST, false);
+
+        LinearLayout g3 = menuGroup(page);
+        menuRow(g3, "تصدير البيانات", R.drawable.ic_database_import_export, PAGE_DATA, true);
+        menuRow(g3, "الاتصال بالموقع", R.drawable.ic_wifi, PAGE_CONNECTION, false);
+    }
+
+    private LinearLayout menuGroup(LinearLayout page) {
+        LinearLayout g = vertical();
+        g.setPadding(0, dp(4), 0, dp(4));
+        int nightMode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        boolean isDark = nightMode == Configuration.UI_MODE_NIGHT_YES;
+        g.setBackground(isDark ? rounded(Color.argb(56, 255, 255, 255), 26, 1) : rounded(Color.parseColor("#202542"), 26, 0));
+        g.setClipToOutline(true);
+        g.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
+        LinearLayout.LayoutParams p = lp(-1, -2);
+        p.topMargin = dp(16);
+        page.addView(g, p);
+        return g;
+    }
+
+    private void menuRow(LinearLayout group, String title, int icon, String key, boolean first) {
+        if (!first) {
+            View dots = dottedLine();
+            LinearLayout.LayoutParams dp1 = lp(-1, 4);
+            dp1.leftMargin = dp(20);
+            dp1.rightMargin = dp(60);
+            group.addView(dots, dp1);
+        }
+        LinearLayout row = horizontal();
+        row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(20), 0, dp(20), 0);
+        row.setClickable(true);
+        row.setFocusable(true);
+        android.util.TypedValue tv = new android.util.TypedValue();
+        if (getTheme().resolveAttribute(android.R.attr.selectableItemBackground, tv, true)) row.setBackgroundResource(tv.resourceId);
+
+        ImageView ic = new ImageView(this);
+        ic.setImageResource(icon);
+        ic.setColorFilter(c("#A88BFF"));
+        ic.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        LinearLayout.LayoutParams ip = lp(24, 24);
+        ip.leftMargin = dp(16);
+        row.addView(ic, ip);
+
+        TextView t = txt(title, compact ? 16 : 17, "#FFFFFF", true);
+        t.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        row.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+
+        row.setOnClickListener(v -> open(key));
+        group.addView(row, lp(-1, compact ? 58 : 62));
+    }
+
+    /** "........" between two items, like the One UI 8 settings list. */
+    private View dottedLine() {
+        return new View(this) {
+            final android.graphics.Paint pt = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            { pt.setColor(Color.argb(70, 255, 255, 255)); }
+            @Override protected void onDraw(android.graphics.Canvas cv) {
+                float r = dp(1), step = dp(6), y = getHeight() / 2f;
+                for (float x = r; x <= getWidth() - r; x += step) cv.drawCircle(x, y, r, pt);
+            }
+        };
+    }
+
+    /* ---------- leaving the timer page without saving ---------- */
+
+    private boolean hasUnsavedDurations() {
+        if (study == null) return false;
+        return changed(study, "study_minutes", 25) || changed(shortBreak, "short_minutes", 5)
+                || changed(longBreak, "long_minutes", 15) || changed(cycle, "long_after", 4);
+    }
+
+    private boolean changed(EditText e, String key, int def) {
+        try { return Integer.parseInt(e.getText().toString().trim()) != prefs.getInt(key, def); }
+        catch (Exception ex) { return true; }
+    }
+
+    @Override public void onBackPressed() {
+        if (PAGE_TIMER.equals(pageKey) && hasUnsavedDurations()) {
+            new android.app.AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                    .setTitle("تجاهل التغييرات؟")
+                    .setMessage("لم تحفظ التغييرات التي أجريتها على مدد الجلسات.")
+                    .setPositiveButton("حفظ", (d, w) -> saveSettings())
+                    .setNegativeButton("تجاهل", (d, w) -> finish())
+                    .setNeutralButton("إلغاء", null)
+                    .show();
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    /* ---------- نظرة عامة ---------- */
+
+    private TextView ovTodayValue, ovTodayDelta, ovWeekValue, ovWeekRange;
+    private FocusBarChart ovChart;
+    private static final String[] WEEK_SHORT = {"سبت", "أحد", "اثنين", "ثلاثاء", "أربعاء", "خميس", "جمعة"};
+
+    private static long dayStart(long ms) {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        c.setTimeInMillis(ms);
+        c.set(java.util.Calendar.HOUR_OF_DAY, 0); c.set(java.util.Calendar.MINUTE, 0);
+        c.set(java.util.Calendar.SECOND, 0); c.set(java.util.Calendar.MILLISECOND, 0);
+        return c.getTimeInMillis();
+    }
+
+    private static long addDays(long ms, int n) {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        c.setTimeInMillis(ms);
+        c.add(java.util.Calendar.DAY_OF_YEAR, n);
+        return c.getTimeInMillis();
+    }
+
+    /** Saturday 00:00 of this week (weeks run Saturday → Friday, like the weekly report). */
+    private static long weekStart(long ms) {
+        long d = dayStart(ms);
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        c.setTimeInMillis(d);
+        int js = c.get(java.util.Calendar.DAY_OF_WEEK) - 1;
+        return addDays(d, -((js + 1) % 7));
+    }
+
+    private LinearLayout ovBox(LinearLayout parent, String title, int[] colors, boolean first) {
+        LinearLayout box = vertical();
+        box.setPadding(dp(14), dp(14), dp(14), dp(14));
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TR_BL, colors);
+        g.setCornerRadius(dp(16));
+        box.setBackground(g);
+
+        FrameLayout head = new FrameLayout(this);
+        TextView t = txt(title, compact ? 13 : 14, "#FFFFFF", false);
+        t.setTypeface(faceBold);
+        t.setGravity(Gravity.RIGHT);
+        FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(-1, -2);
+        tlp.leftMargin = dp(24);
+        head.addView(t, tlp);
+        ImageView ic = new ImageView(this);
+        ic.setImageResource(R.drawable.ic_ov_focus);
+        FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(dp(17), dp(20));
+        ilp.gravity = Gravity.LEFT | Gravity.TOP;
+        head.addView(ic, ilp);
+        box.addView(head, lp(-1, -2));
+
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -1, 1);
+        if (!first) p.rightMargin = dp(10);
+        parent.addView(box, p);
+        return box;
+    }
+
+    private void buildOverviewPage(LinearLayout page) {
+        loadFonts();
+        LinearLayout boxes = horizontal();
+        boxes.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        boxes.setBaselineAligned(false);
+        LinearLayout.LayoutParams bp = lp(-1, -2);
+        bp.topMargin = dp(16);
+        page.addView(boxes, bp);
+
+        LinearLayout today = ovBox(boxes, "وقت التركيز (اليوم)", new int[]{c("#FFD900"), c("#FF6200")}, true);
+        ovTodayValue = txt("0M", compact ? 24 : 26, "#FFFFFF", false);
+        ovTodayValue.setTypeface(faceDigits);
+        ovTodayValue.setGravity(Gravity.RIGHT);
+        ovTodayValue.setTextDirection(View.TEXT_DIRECTION_LTR);
+        LinearLayout.LayoutParams vp = lp(-1, -2);
+        vp.topMargin = dp(14);
+        today.addView(ovTodayValue, vp);
+        ovTodayDelta = txt("", compact ? 12 : 13, "#FFFFFF", false);
+        ovTodayDelta.setTypeface(faceBold);
+        ovTodayDelta.setGravity(Gravity.RIGHT);
+        LinearLayout.LayoutParams dlp = lp(-1, -2);
+        dlp.topMargin = dp(12);
+        today.addView(ovTodayDelta, dlp);
+
+        LinearLayout week = ovBox(boxes, "وقت التركيز (هذا الأسبوع)", new int[]{c("#642EEA"), c("#290682")}, false);
+        ovWeekValue = txt("0M", compact ? 24 : 26, "#FFFFFF", false);
+        ovWeekValue.setTypeface(faceDigits);
+        ovWeekValue.setGravity(Gravity.RIGHT);
+        ovWeekValue.setTextDirection(View.TEXT_DIRECTION_LTR);
+        LinearLayout.LayoutParams wp = lp(-1, -2);
+        wp.topMargin = dp(14);
+        week.addView(ovWeekValue, wp);
+        ovWeekRange = txt("", compact ? 12 : 13, "#FFFFFF", false);
+        ovWeekRange.setTypeface(faceBold);
+        ovWeekRange.setGravity(Gravity.RIGHT);
+        LinearLayout.LayoutParams wrp = lp(-1, -2);
+        wrp.topMargin = dp(12);
+        week.addView(ovWeekRange, wrp);
+
+        LinearLayout chartCard = card(page);
+        chartCard.setPadding(dp(14), dp(14), dp(14), dp(10));
+        TextView ct = txt("اتجاه التركيز هذا الأسبوع", compact ? 17 : 19, "#FFFFFF", false);
+        ct.setTypeface(faceBold);
+        ct.setGravity(Gravity.RIGHT);
+        chartCard.addView(ct, lp(-1, -2));
+        TextView hint = txt("اضغط على أي عمود لترى وقت مذاكرتك في ذلك اليوم.", compact ? 11 : 12, "#C4B8FF", false);
+        hint.setTypeface(faceText);
+        hint.setGravity(Gravity.RIGHT);
+        LinearLayout.LayoutParams hp = lp(-1, -2);
+        hp.topMargin = dp(4);
+        chartCard.addView(hint, hp);
+        ovChart = new FocusBarChart(this);
+        ovChart.setFonts(faceText, faceDigits);
+        LinearLayout.LayoutParams chp = lp(-1, compact ? 210 : 230);
+        chp.topMargin = dp(8);
+        chartCard.addView(ovChart, chp);
+
+        renderOverview();
+    }
+
+    private void renderOverview() {
+        if (ovChart == null) return;
+        long now = System.currentTimeMillis();
+        long today = dayStart(now), tomorrow = addDays(today, 1), yesterday = addDays(today, -1);
+        long ws = weekStart(now);
+        long[] dayStarts = new long[8];
+        for (int i = 0; i <= 7; i++) dayStarts[i] = addDays(ws, i);
+        float[] week = new float[7];
+        long todaySecs = 0, yestSecs = 0, weekSecs = 0;
+        org.json.JSONArray all = SessionLog.all(this);
+        for (int i = 0; i < all.length(); i++) {
+            org.json.JSONObject o = all.optJSONObject(i);
+            if (o == null) continue;
+            String t = o.optString("type");
+            if (!t.equals("focus") && !t.equals("free")) continue;
+            long end = o.optLong("end"), secs = o.optLong("seconds");
+            if (end <= 0 || secs <= 0) continue;
+            if (end >= today && end < tomorrow) todaySecs += secs;
+            else if (end >= yesterday && end < today) yestSecs += secs;
+            if (end >= dayStarts[0] && end < dayStarts[7]) {
+                for (int d = 0; d < 7; d++) if (end >= dayStarts[d] && end < dayStarts[d + 1]) { week[d] += secs; break; }
+                weekSecs += secs;
+            }
+        }
+        ovTodayValue.setText(hm(todaySecs));
+        ovWeekValue.setText(hm(weekSecs));
+
+        String delta;
+        if (yestSecs <= 0 && RestDays.isRestDay(this, yesterday)) delta = "أمس كان يوم راحة";
+        else {
+            long diff = Math.round(todaySecs / 60.0) - Math.round(yestSecs / 60.0);
+            if (diff > 0) delta = "أكثر من الأمس بـ " + hm(diff * 60);
+            else if (diff < 0) delta = "أقل من الأمس بـ " + hm(-diff * 60);
+            else delta = "مثل الأمس";
+        }
+        ovTodayDelta.setText(delta);
+
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("d MMMM", new java.util.Locale("ar", "EG"));
+        ovWeekRange.setText(f.format(new java.util.Date(dayStarts[0])) + " – " + f.format(new java.util.Date(addDays(ws, 6))));
+
+        boolean[] rest = new boolean[7], future = new boolean[7];
+        int todayIdx = -1;
+        for (int d = 0; d < 7; d++) {
+            rest[d] = RestDays.isRestDay(this, dayStarts[d]);
+            future[d] = dayStarts[d] >= tomorrow;
+            if (dayStarts[d] == today) todayIdx = d;
+        }
+        ovChart.setData(week, WEEK_SHORT, rest, future, todayIdx);
+    }
+
+    /* ---------- الخط الزمني (same page as the website) ---------- */
+
+    private static final String[] AR_MONTHS = {"يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"};
+    private TextView rmName, rmStatus, rmPercent, rmStartLabel, rmEndLabel, rmElapsed, rmRemaining, rmTotal, rmStartInput, rmEndInput;
+    private TimelineTrackView rmTrack;
+    private final java.util.List<TextView> rmUnitButtons = new ArrayList<>();
+    private final android.os.Handler rmHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable rmTick = new Runnable() {
+        @Override public void run() { renderTimeline(); rmHandler.postDelayed(this, 60000); }
+    };
+
+    private String rmDefault(String which) {
+        int y = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR);
+        return "start".equals(which) ? y + "-01-01" : y + "-12-31";
+    }
+
+    private String rmStart() { return prefs.getString("roadmap_start", rmDefault("start")); }
+    private String rmEnd() { return prefs.getString("roadmap_end", rmDefault("end")); }
+    private String rmUnit() { return prefs.getString("roadmap_unit", "months"); }
+
+    private static java.util.Calendar parseDay(String s) {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        try {
+            String[] p = s.split("-");
+            c.set(Integer.parseInt(p[0]), Integer.parseInt(p[1]) - 1, Integer.parseInt(p[2]), 0, 0, 0);
+        } catch (Exception e) {
+            c.set(java.util.Calendar.HOUR_OF_DAY, 0); c.set(java.util.Calendar.MINUTE, 0); c.set(java.util.Calendar.SECOND, 0);
+        }
+        c.set(java.util.Calendar.MILLISECOND, 0);
+        return c;
+    }
+
+    private static java.util.Calendar ymd(int y, int m, int d) {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        c.clear();
+        c.set(y, 0, 1, 0, 0, 0);
+        c.add(java.util.Calendar.MONTH, m);
+        c.add(java.util.Calendar.DAY_OF_MONTH, d - 1);
+        return c;
+    }
+
+    /** Fractional months between two moments (same as the website). */
+    private static double monthsBetween(java.util.Calendar a, long b) {
+        java.util.Calendar bc = java.util.Calendar.getInstance();
+        bc.setTimeInMillis(b);
+        int m = (bc.get(java.util.Calendar.YEAR) - a.get(java.util.Calendar.YEAR)) * 12 + (bc.get(java.util.Calendar.MONTH) - a.get(java.util.Calendar.MONTH));
+        java.util.Calendar anchor = ymd(a.get(java.util.Calendar.YEAR), a.get(java.util.Calendar.MONTH) + m, a.get(java.util.Calendar.DAY_OF_MONTH));
+        if (anchor.getTimeInMillis() > b) { m -= 1; anchor = ymd(a.get(java.util.Calendar.YEAR), a.get(java.util.Calendar.MONTH) + m, a.get(java.util.Calendar.DAY_OF_MONTH)); }
+        java.util.Calendar next = ymd(a.get(java.util.Calendar.YEAR), a.get(java.util.Calendar.MONTH) + m + 1, a.get(java.util.Calendar.DAY_OF_MONTH));
+        return m + (b - anchor.getTimeInMillis()) / (double) (next.getTimeInMillis() - anchor.getTimeInMillis());
+    }
+
+    private static String fmtNum(double n) {
+        double r = Math.round(n * 10) / 10.0;
+        if (r == Math.rint(r)) return String.format(java.util.Locale.US, "%,d", (long) r);
+        return String.format(java.util.Locale.US, "%,.1f", r);
+    }
+
+    private static String amount(long a, long b, String unit) {
+        if (b <= a) return "days".equals(unit) ? "0 يوم" : "months".equals(unit) ? "0 شهر" : "0 سنة";
+        if ("days".equals(unit)) {
+            long d = Math.round((b - a) / 86400000.0);
+            return d + " " + (d == 1 ? "يوم" : d == 2 ? "يومين" : (d >= 3 && d <= 10 ? "أيام" : "يوم"));
+        }
+        java.util.Calendar ac = java.util.Calendar.getInstance();
+        ac.setTimeInMillis(a);
+        double m = monthsBetween(ac, b);
+        if ("months".equals(unit)) return fmtNum(m) + " شهر";
+        return fmtNum(m / 12) + " سنة";
+    }
+
+    private static String fmtDate(java.util.Calendar d) {
+        return d.get(java.util.Calendar.DAY_OF_MONTH) + " " + AR_MONTHS[d.get(java.util.Calendar.MONTH)] + " " + d.get(java.util.Calendar.YEAR);
+    }
+
+    private java.util.List<TimelineTrackView.Tick> rmTicks(java.util.Calendar start, long end, String unit, int maxTicks, long now) {
+        java.util.List<long[]> pts = new ArrayList<>();
+        java.util.List<String> labels = new ArrayList<>();
+        long s0 = start.getTimeInMillis();
+        double span = end - s0;
+        int sy = start.get(java.util.Calendar.YEAR), sm = start.get(java.util.Calendar.MONTH), sd = start.get(java.util.Calendar.DAY_OF_MONTH);
+        if ("days".equals(unit)) {
+            int days = (int) Math.round(span / 86400000.0);
+            int step = Math.max(1, (int) Math.ceil(days / (double) maxTicks));
+            for (int i = 0; i <= days; i += step) {
+                java.util.Calendar d = ymd(sy, sm, sd + i);
+                pts.add(new long[]{d.getTimeInMillis()});
+                labels.add(d.get(java.util.Calendar.DAY_OF_MONTH) + " " + AR_MONTHS[d.get(java.util.Calendar.MONTH)].substring(0, 3));
+            }
+        } else if ("months".equals(unit)) {
+            int total = (int) Math.ceil(monthsBetween(start, end));
+            int step = Math.max(1, (int) Math.ceil(total / (double) maxTicks));
+            for (int i = 1; i <= total; i++) {
+                java.util.Calendar d = ymd(sy, sm + i, 1);
+                if (d.getTimeInMillis() >= end) break;
+                if (i % step == 0) {
+                    pts.add(new long[]{d.getTimeInMillis()});
+                    labels.add(d.get(java.util.Calendar.MONTH) == 0 ? String.valueOf(d.get(java.util.Calendar.YEAR)) : AR_MONTHS[d.get(java.util.Calendar.MONTH)]);
+                }
+            }
+        } else {
+            java.util.Calendar ec = java.util.Calendar.getInstance();
+            ec.setTimeInMillis(end);
+            int ys = ec.get(java.util.Calendar.YEAR) - sy;
+            int step = Math.max(1, (int) Math.ceil(ys / (double) maxTicks));
+            for (int y = sy + 1; y <= ec.get(java.util.Calendar.YEAR); y += step) {
+                long t = ymd(y, 0, 1).getTimeInMillis();
+                if (t > s0 && t < end) { pts.add(new long[]{t}); labels.add(String.valueOf(y)); }
+            }
+            if (pts.isEmpty()) {
+                long mid = s0 + (long) (span / 2);
+                java.util.Calendar mc = java.util.Calendar.getInstance();
+                mc.setTimeInMillis(mid);
+                pts.add(new long[]{mid});
+                labels.add(AR_MONTHS[mc.get(java.util.Calendar.MONTH)]);
+            }
+        }
+        java.util.List<TimelineTrackView.Tick> out = new ArrayList<>();
+        for (int i = 0; i < pts.size(); i++) {
+            float p = (float) ((pts.get(i)[0] - s0) / span);
+            if (p > 0.02f && p < 0.98f) out.add(new TimelineTrackView.Tick(p, labels.get(i), pts.get(i)[0] <= now));
+        }
+        return out;
+    }
+
+    private GradientDrawable webCard(boolean hero) {
+        GradientDrawable g = hero
+                ? new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{Color.parseColor("#1A1833"), Color.parseColor("#0F0F16"), Color.parseColor("#0E0E13")})
+                : new GradientDrawable();
+        if (!hero) g.setColor(Color.parseColor("#0E0E13"));
+        g.setCornerRadius(dp(16));
+        g.setStroke(dp(1), Color.argb(20, 255, 255, 255));
+        return g;
+    }
+
+    private TextView rmChip(LinearLayout row, String label, boolean first) {
+        LinearLayout chip = vertical();
+        chip.setPadding(dp(10), dp(10), dp(10), dp(10));
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(Color.argb(10, 255, 255, 255));
+        g.setStroke(dp(1), Color.argb(20, 255, 255, 255));
+        g.setCornerRadius(dp(12));
+        chip.setBackground(g);
+        TextView v = txt("0", compact ? 15 : 16, "#FFFFFF", false);
+        v.setTypeface(faceBold);
+        v.setGravity(Gravity.RIGHT);
+        chip.addView(v, lp(-1, -2));
+        TextView l = txt(label, compact ? 12 : 13, "#9E9EA8", false);
+        l.setTypeface(faceText);
+        l.setGravity(Gravity.RIGHT);
+        LinearLayout.LayoutParams llp = lp(-1, -2);
+        llp.topMargin = dp(3);
+        chip.addView(l, llp);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
+        if (!first) p.rightMargin = dp(8);
+        row.addView(chip, p);
+        return v;
+    }
+
+    private LinearLayout rmRow(LinearLayout parent, String label, String sub) {
+        LinearLayout row = horizontal();
+        row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout col = vertical();
+        TextView t = txt(label, compact ? 14 : 15, "#FFFFFF", false);
+        t.setTypeface(faceBold);
+        t.setGravity(Gravity.RIGHT);
+        col.addView(t, lp(-1, -2));
+        if (sub != null) {
+            TextView s = txt(sub, compact ? 11 : 12, "#9E9EA8", false);
+            s.setTypeface(faceText);
+            s.setGravity(Gravity.RIGHT);
+            LinearLayout.LayoutParams sp = lp(-1, -2);
+            sp.topMargin = dp(3);
+            col.addView(s, sp);
+        }
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams rp = lp(-1, -2);
+        rp.topMargin = dp(14);
+        parent.addView(row, rp);
+        return row;
+    }
+
+    private GradientDrawable inputBg() {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(Color.argb(15, 255, 255, 255));
+        g.setStroke(dp(1), Color.argb(31, 255, 255, 255));
+        g.setCornerRadius(dp(10));
+        return g;
+    }
+
+    private void buildTimelinePage(LinearLayout page) {
+        loadFonts();
+        TextView sub = txt("ضع بداية هدفك ونهايته، وانظر كم قطعت من الطريق.", compact ? 13 : 14, "#9E9EA8", false);
+        sub.setTypeface(faceText);
+        sub.setGravity(Gravity.RIGHT);
+        LinearLayout.LayoutParams sp = lp(-1, -2);
+        sp.topMargin = dp(14);
+        page.addView(sub, sp);
+
+        // The line itself
+        LinearLayout view = vertical();
+        view.setPadding(dp(18), dp(20), dp(18), dp(22));
+        view.setBackground(webCard(true));
+        LinearLayout.LayoutParams vp = lp(-1, -2);
+        vp.topMargin = dp(12);
+        page.addView(view, vp);
+
+        LinearLayout head = horizontal();
+        head.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        LinearLayout names = vertical();
+        rmName = txt("", compact ? 20 : 22, "#FFFFFF", false);
+        rmName.setTypeface(faceBold);
+        rmName.setGravity(Gravity.RIGHT);
+        names.addView(rmName, lp(-1, -2));
+        rmStatus = txt("", compact ? 13 : 14, "#9E9EA8", false);
+        rmStatus.setTypeface(faceText);
+        rmStatus.setGravity(Gravity.RIGHT);
+        LinearLayout.LayoutParams stp = lp(-1, -2);
+        stp.topMargin = dp(4);
+        names.addView(rmStatus, stp);
+        head.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
+        rmPercent = txt("0%", compact ? 28 : 30, "#FFFFFF", false);
+        rmPercent.setTypeface(faceDigits);
+        rmPercent.setTextDirection(View.TEXT_DIRECTION_LTR);
+        rmPercent.setShadowLayer(dp(12), 0, 0, Color.argb(140, 110, 99, 240));
+        head.addView(rmPercent, new LinearLayout.LayoutParams(-2, -2));
+        view.addView(head, lp(-1, -2));
+
+        rmTrack = new TimelineTrackView(this);
+        rmTrack.setFont(faceBold);
+        LinearLayout.LayoutParams tp = lp(-1, -2);
+        tp.topMargin = dp(10);
+        view.addView(rmTrack, tp);
+
+        LinearLayout ends = horizontal();
+        ends.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        rmStartLabel = txt("", compact ? 12 : 13, "#CCFFFFFF", false);
+        rmStartLabel.setTypeface(faceBold);
+        ends.addView(rmStartLabel, new LinearLayout.LayoutParams(0, -2, 1));
+        rmEndLabel = txt("", compact ? 12 : 13, "#CCFFFFFF", false);
+        rmEndLabel.setTypeface(faceBold);
+        rmEndLabel.setGravity(Gravity.LEFT);
+        ends.addView(rmEndLabel, new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams ep = lp(-1, -2);
+        ep.leftMargin = dp(6); ep.rightMargin = dp(6);
+        view.addView(ends, ep);
+
+        LinearLayout chips = horizontal();
+        chips.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        rmElapsed = rmChip(chips, "مضى", true);
+        rmRemaining = rmChip(chips, "متبقي", false);
+        rmTotal = rmChip(chips, "المدة كلها", false);
+        LinearLayout.LayoutParams cp = lp(-1, -2);
+        cp.topMargin = dp(20);
+        view.addView(chips, cp);
+
+        // إعداد الخط الزمني
+        LinearLayout set = vertical();
+        set.setPadding(dp(18), dp(18), dp(18), dp(20));
+        set.setBackground(webCard(false));
+        LinearLayout.LayoutParams setp = lp(-1, -2);
+        setp.topMargin = dp(14);
+        page.addView(set, setp);
+        TextView st = txt("إعداد الخط الزمني", compact ? 17 : 18, "#FFFFFF", false);
+        st.setTypeface(faceBold);
+        st.setGravity(Gravity.RIGHT);
+        set.addView(st, lp(-1, -2));
+
+        LinearLayout nameRow = rmRow(set, "الاسم", null);
+        EditText name = new EditText(this);
+        name.setSingleLine(true);
+        name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(40)});
+        name.setHint("مثلًا: العام الدراسي");
+        name.setHintTextColor(Color.argb(100, 255, 255, 255));
+        name.setTextColor(Color.WHITE);
+        name.setTextSize(compact ? 14 : 15);
+        name.setTypeface(faceText);
+        name.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        name.setPadding(dp(12), 0, dp(12), 0);
+        name.setBackground(inputBg());
+        name.setText(prefs.getString("roadmap_name", "العام الدراسي"));
+        nameRow.addView(name, new LinearLayout.LayoutParams(dp(compact ? 170 : 190), dp(42)));
+        name.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c2) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c2) {}
+            @Override public void afterTextChanged(Editable s) {
+                prefs.edit().putString("roadmap_name", s.toString().trim()).apply();
+                renderTimeline();
+            }
+        });
+
+        rmStartInput = rmDateRow(set, "البداية", true);
+        rmEndInput = rmDateRow(set, "النهاية", false);
+
+        LinearLayout unitRow = rmRow(set, "عرض بـ", "وحدة التقسيم والعد على الخط الزمني.");
+        LinearLayout seg = horizontal();
+        seg.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        seg.setPadding(dp(3), dp(3), dp(3), dp(3));
+        GradientDrawable sg = new GradientDrawable();
+        sg.setColor(Color.argb(15, 255, 255, 255));
+        sg.setStroke(dp(1), Color.argb(31, 255, 255, 255));
+        sg.setCornerRadius(dp(10));
+        seg.setBackground(sg);
+        String[][] units = {{"days", "أيام"}, {"months", "شهور"}, {"years", "سنين"}};
+        rmUnitButtons.clear();
+        for (String[] u : units) {
+            TextView b = txt(u[1], compact ? 13 : 14, "#FFFFFF", false);
+            b.setTypeface(faceText);
+            b.setGravity(Gravity.CENTER);
+            b.setPadding(dp(compact ? 12 : 15), dp(7), dp(compact ? 12 : 15), dp(7));
+            b.setTag(u[0]);
+            b.setOnClickListener(v -> { prefs.edit().putString("roadmap_unit", (String) v.getTag()).apply(); renderTimeline(); });
+            seg.addView(b, new LinearLayout.LayoutParams(-2, -2));
+            rmUnitButtons.add(b);
+        }
+        unitRow.addView(seg, new LinearLayout.LayoutParams(-2, -2));
+
+        renderTimeline();
+        rmHandler.removeCallbacks(rmTick);
+        rmHandler.postDelayed(rmTick, 60000);
+    }
+
+    private TextView rmDateRow(LinearLayout parent, String label, boolean isStart) {
+        LinearLayout row = rmRow(parent, label, null);
+        TextView v = txt("", compact ? 14 : 15, "#FFFFFF", false);
+        v.setTypeface(faceText);
+        v.setGravity(Gravity.CENTER);
+        v.setBackground(inputBg());
+        row.addView(v, new LinearLayout.LayoutParams(dp(compact ? 170 : 190), dp(42)));
+        v.setOnClickListener(x -> {
+            java.util.Calendar cur = parseDay(isStart ? rmStart() : rmEnd());
+            android.app.DatePickerDialog d = new android.app.DatePickerDialog(this, android.R.style.Theme_Material_Dialog,
+                    (dp0, y, m, day) -> {
+                        String val = y + "-" + (m + 1 < 10 ? "0" : "") + (m + 1) + "-" + (day < 10 ? "0" : "") + day;
+                        String s = isStart ? val : rmStart(), e = isStart ? rmEnd() : val;
+                        if (parseDay(e).getTimeInMillis() <= parseDay(s).getTimeInMillis()) {
+                            Toast.makeText(this, "يجب أن تكون النهاية بعد البداية", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        prefs.edit().putString("roadmap_start", s).putString("roadmap_end", e).apply();
+                        renderTimeline();
+                    }, cur.get(java.util.Calendar.YEAR), cur.get(java.util.Calendar.MONTH), cur.get(java.util.Calendar.DAY_OF_MONTH));
+            d.show();
+        });
+        return v;
+    }
+
+    private void renderTimeline() {
+        if (rmTrack == null || isFinishing()) return;
+        java.util.Calendar start = parseDay(rmStart());
+        java.util.Calendar endDay = parseDay(rmEnd());
+        long s0 = start.getTimeInMillis();
+        long end = endDay.getTimeInMillis() + 86400000L - 1;   // the end day counts in full
+        if (end <= s0) end = s0 + 86400000L;
+        long now = System.currentTimeMillis();
+        String unit = rmUnit();
+        double span = end - s0;
+        float p = (float) Math.min(1, Math.max(0, (now - s0) / span));
+        double pct = p * 100;
+
+        String nm = prefs.getString("roadmap_name", "العام الدراسي");
+        rmName.setText(nm == null || nm.isEmpty() ? "الخط الزمني" : nm);
+        double shown = Math.floor(pct * 10) / 10;
+        rmPercent.setText((shown == Math.rint(shown) ? String.valueOf((long) shown) : String.valueOf(shown)) + "%");
+
+        String status, label;
+        if (now < s0) { status = "يبدأ بعد " + amount(now, s0, unit); label = "لم يبدأ بعد"; }
+        else if (now > end) { status = "انتهى الخط الزمني 🎉"; label = "انتهى"; }
+        else {
+            java.util.Calendar n = java.util.Calendar.getInstance();
+            status = "اليوم " + fmtDate(n); label = "أنت هنا";
+        }
+        rmStatus.setText(status);
+        rmStartLabel.setText(fmtDate(start));
+        rmEndLabel.setText(fmtDate(endDay));
+        long clamped = now < s0 ? s0 : (now > end ? end : now);
+        rmElapsed.setText(amount(s0, clamped, unit));
+        rmRemaining.setText(amount(clamped, end, unit));
+        rmTotal.setText(amount(s0, end, unit));
+        if (rmStartInput != null) rmStartInput.setText(fmtDate(start));
+        if (rmEndInput != null) rmEndInput.setText(fmtDate(endDay));
+
+        for (TextView b : rmUnitButtons) {
+            boolean on = unit.equals(b.getTag());
+            if (on) { GradientDrawable g = new GradientDrawable(); g.setColor(c("#5146D8")); g.setCornerRadius(dp(8)); b.setBackground(g); }
+            else b.setBackground(null);
+            b.setTextColor(on ? Color.WHITE : Color.argb(158, 255, 255, 255));
+        }
+
+        int wDp = Math.round(getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density) - 80;
+        int maxTicks = Math.max(3, Math.min(12, wDp / 62));
+        rmTrack.setState(p, label, rmTicks(start, end, unit, maxTicks, now));
+    }
+
+    /* ---------- أيام الراحة ---------- */
+
+    private final java.util.List<TextView> restCircles = new ArrayList<>();
+    private Switch restSwitch;
+    private LinearLayout restDaysRow;
+    private TextView restSummary;
+
+    private void buildRestPage(LinearLayout page) {
+        loadFonts();
+        LinearLayout box = card(page);
+
+        LinearLayout head = horizontal();
+        head.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        restSwitch = focusSwitch(RestDays.isEnabled(this));
+        head.addView(restSwitch);
+        head.addView(new View(this), new LinearLayout.LayoutParams(0, 0, 1));
+        TextView title = txt("أيام الراحة", compact ? 16 : 18, "#FFFFFF", true);
+        title.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        head.addView(title);
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(R.drawable.ic_rest_day);
+        icon.setColorFilter(c("#A88BFF"));
+        LinearLayout.LayoutParams ip = lp(24, 24);
+        ip.leftMargin = dp(8);
+        head.addView(icon, ip);
+        LinearLayout.LayoutParams hp = lp(-1, 38);
+        hp.bottomMargin = dp(4);
+        box.addView(head, hp);
+
+        TextView sub = txt("اختر أيام إجازتك من المذاكرة. لن يصلك فيها تذكير المذاكرة، ولن تظهر في الإحصائيات إلا إذا كان فيها جلسة.", compact ? 12 : 13, "#C4B8FF", false);
+        sub.setGravity(Gravity.RIGHT);
+        sub.setLineSpacing(dp(3), 1f);
+        box.addView(sub, lp(-1, -2));
+
+        restDaysRow = horizontal();
+        restDaysRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        restDaysRow.setGravity(Gravity.CENTER);
+        restCircles.clear();
+        int size = compact ? 36 : 40;
+        for (int i = 0; i < 7; i++) {
+            final int js = RestDays.ORDER[i];
+            final String name = RestDays.NAMES[i];
+            TextView cDay = txt(RestDays.LETTERS[i], compact ? 15 : 16, "#FFFFFF", false);
+            cDay.setTypeface(faceBold);
+            cDay.setGravity(Gravity.CENTER);
+            cDay.setIncludeFontPadding(false);
+            cDay.setContentDescription(name);
+            cDay.setTag(js);
+            cDay.setOnClickListener(v -> {
+                java.util.List<Integer> days = RestDays.days(this);
+                if (days.contains(js)) days.remove(Integer.valueOf(js)); else days.add(js);
+                saveRest(RestDays.isEnabled(this), days);
+            });
+            cDay.setOnLongClickListener(v -> {
+                boolean on = RestDays.days(this).contains(js);
+                Toast.makeText(this, name + (on ? " — يوم راحة" : ""), Toast.LENGTH_SHORT).show();
+                return true;
+            });
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, dp(size), 1);
+            cp.leftMargin = dp(3); cp.rightMargin = dp(3);
+            FrameLayout cell = new FrameLayout(this);
+            cell.addView(cDay, new FrameLayout.LayoutParams(dp(size), dp(size), Gravity.CENTER));
+            restDaysRow.addView(cell, cp);
+            restCircles.add(cDay);
+        }
+        LinearLayout.LayoutParams rp = lp(-1, -2);
+        rp.topMargin = dp(16);
+        box.addView(restDaysRow, rp);
+
+        restSummary = txt("", compact ? 12 : 13, "#D0C9EC", false);
+        restSummary.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams sp = lp(-1, -2);
+        sp.topMargin = dp(14);
+        box.addView(restSummary, sp);
+
+        TextView hint = txt("اضغط مطولًا على أي حرف لترى اسم اليوم كاملًا.", compact ? 11 : 12, "#9A93C4", false);
+        hint.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams hlp = lp(-1, -2);
+        hlp.topMargin = dp(6);
+        box.addView(hint, hlp);
+
+        restSwitch.setOnCheckedChangeListener((v, checked) -> saveRest(checked, RestDays.days(this)));
+        refreshRestUi();
+    }
+
+    private void saveRest(boolean enabled, java.util.List<Integer> days) {
+        // Keep the Saturday → Friday order
+        java.util.List<Integer> ordered = new ArrayList<>();
+        for (int d : RestDays.ORDER) if (days.contains(d)) ordered.add(d);
+        prefs.edit().putBoolean("rest_enabled", enabled)
+                .putString("rest_days", RestDays.join(ordered))
+                .putLong("rest_changed_at", System.currentTimeMillis()).apply();
+        ReminderScheduler.schedule(this);
+        refreshRestUi();
+    }
+
+    private void refreshRestUi() {
+        if (isFinishing()) return;
+        refreshReminderRestNote();
+        if (PAGE_OVERVIEW.equals(pageKey)) renderOverview();
+        if (restDaysRow == null) return;
+        boolean on = RestDays.isEnabled(this);
+        java.util.List<Integer> days = RestDays.days(this);
+        if (restSwitch != null && restSwitch.isChecked() != on) {
+            restSwitch.setOnCheckedChangeListener(null);
+            restSwitch.setChecked(on);
+            restSwitch.setOnCheckedChangeListener((v, checked) -> saveRest(checked, RestDays.days(this)));
+        }
+        restDaysRow.setAlpha(on ? 1f : 0.5f);
+        for (TextView cDay : restCircles) {
+            boolean sel = days.contains((Integer) cDay.getTag());
+            GradientDrawable g = new GradientDrawable();
+            g.setShape(GradientDrawable.OVAL);
+            if (sel) { g.setColor(c("#5146D8")); g.setStroke(dp(2), c("#A88BFF")); }
+            else { g.setColor(Color.argb(30, 255, 255, 255)); g.setStroke(dp(1), Color.argb(55, 255, 255, 255)); }
+            cDay.setBackground(g);
+            cDay.setTextColor(sel ? Color.WHITE : c("#D0C9EC"));
+        }
+        StringBuilder names = new StringBuilder();
+        for (int i = 0; i < 7; i++) if (days.contains(RestDays.ORDER[i])) { if (names.length() > 0) names.append("، "); names.append(RestDays.NAMES[i]); }
+        if (restSummary != null) {
+            if (names.length() == 0) restSummary.setText("لم تختر أي يوم بعد");
+            else restSummary.setText((on ? "أيام الراحة: " : "أيام الراحة (متوقفة): ") + names);
+        }
+    }
+
+    private void refreshReminderRestNote() {
+        if (reminderRestNote == null) return;
+        java.util.List<Integer> days = RestDays.days(this);
+        if (!RestDays.isEnabled(this) || days.isEmpty()) { reminderRestNote.setVisibility(View.GONE); return; }
+        StringBuilder names = new StringBuilder();
+        for (int i = 0; i < 7; i++) if (days.contains(RestDays.ORDER[i])) { if (names.length() > 0) names.append("، "); names.append(RestDays.NAMES[i]); }
+        reminderRestNote.setText("لن يعمل في أيام الراحة: " + names);
+        reminderRestNote.setVisibility(View.VISIBLE);
     }
 }

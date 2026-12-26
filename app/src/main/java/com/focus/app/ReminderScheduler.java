@@ -41,6 +41,9 @@ public final class ReminderScheduler {
         cal.set(Calendar.SECOND, 0);
         cal.set(Calendar.MILLISECOND, 0);
         if (cal.getTimeInMillis() <= System.currentTimeMillis() + 1000) cal.add(Calendar.DAY_OF_YEAR, 1);
+        // Rest days get no reminder: move on to the next study day
+        for (int i = 0; i < 7 && RestDays.isRestDay(c, cal); i++) cal.add(Calendar.DAY_OF_YEAR, 1);
+        if (RestDays.isRestDay(c, cal)) return -1;
         return cal.getTimeInMillis();
     }
 
@@ -52,9 +55,11 @@ public final class ReminderScheduler {
         am.cancel(pi);
         if (!isEnabled(c)) return;
         long at = nextTrigger(c);
+        if (at < 0) return;   // every day is a rest day
         try {
             if (Build.VERSION.SDK_INT >= 21) {
                 Intent open = new Intent(c, SettingsActivity.class);
+                open.putExtra(SettingsActivity.EXTRA_PAGE, SettingsActivity.PAGE_REMINDER);
                 int flags = PendingIntent.FLAG_UPDATE_CURRENT;
                 if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
                 PendingIntent show = PendingIntent.getActivity(c, 7301, open, flags);

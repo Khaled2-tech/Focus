@@ -11,6 +11,8 @@ public class ReminderReceiver extends BroadcastReceiver {
         String a = intent != null ? intent.getAction() : null;
         if (ReminderScheduler.ACTION_REMINDER_FIRE.equals(a)) {
             if (!ReminderScheduler.isEnabled(context)) return;
+            // A rest day: no reminder today, only schedule the next study day
+            if (RestDays.isRestToday(context)) { ReminderScheduler.schedule(context); return; }
             Intent s = new Intent(context, ReminderService.class);
             s.setAction(ReminderService.ACTION_RING);
             try {
