@@ -46,14 +46,20 @@ public class TimerService extends Service {
     public static final String ACTION_WAKE_CHECK = "com.focus.app.ACTION_WAKE_CHECK";
     public static final String ACTION_DISMISS_BREAK_END = "com.focus.app.ACTION_DISMISS_BREAK_END";
     public static final String ACTION_TOGGLE_AMBIENT = "com.focus.app.ACTION_TOGGLE_AMBIENT";
-    private static final int NOTIF_BREAK_END = 12;
+    /** One card for every end of session (alert, "study ended", "break ended"): a new one replaces the old one. */
+    static final int NOTIF_END = 11;
+    private static final int NOTIF_BREAK_END = NOTIF_END;
     private long scheduledWakeAt = 0L;
 
 
     private static final String CHANNEL_TIMER = "focus_timer";
     private static final String CHANNEL_ALERTS = "focus_alerts_novibe";
     private static final String CHANNEL_ALERTS_OLD = "focus_alerts";
-    private static final int NOTIF_STUDY_END = 13;
+    private static final int NOTIF_STUDY_END = NOTIF_END;
+    /** Old separate card ids from earlier versions, cleared once so nothing is left behind. */
+    private static final int[] OLD_NOTIF_IDS = {12, 13};
+    /** Break ended while the alert was ringing: its quiet card replaces the alert when the sound stops. */
+    private int pendingBreakCard = 0;
 
     private final Handler handler = new Handler();
     private SharedPreferences prefs;
@@ -243,19 +249,21 @@ public class TimerService extends Service {
                 }
                 return START_STICKY;
             } else if (ACTION_STOP_ALARM.equals(act)) {
+                boolean ringing = alarmPlayer != null;
                 stopAlarmOnly();
-                try {
-                    NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-                    if (nm != null) nm.cancel(11);
-                } catch (Exception ignored) {}
+                if (!ringing) {
+                    // Pressed after the sound was already over: just remove the card
+                    try {
+                        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                        if (nm != null) nm.cancel(NOTIF_END);
+                    } catch (Exception ignored) {}
+                }
                 return START_STICKY;
             } else if (ACTION_START_STUDY.equals(act)) {
                 stopAlarmOnly();
                 cancelBreakEndedNotification();
-                try {
-                    NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-                    if (nm != null) nm.cancel(11);
-                } catch (Exception ignored) {}
+                clearStudyEndNotice();
+                clearOldCards(this);
                 long dur = minutesFor(0) * 60000L;
                 long endAt = System.currentTimeMillis() + dur;
                 prefs.edit()
@@ -453,6 +461,7 @@ public class TimerService extends Service {
 
     /** Card in the notification shade after a break ends (same look as the timer card) with a "start study" button. */
     private void showBreakEndedNotification(int endedPhase, long studyMs) {
+        if (alarmPlayer != null) { pendingBreakCard = endedPhase; return; }
         try {
             int piFlags = PendingIntent.FLAG_UPDATE_CURRENT;
             if (Build.VERSION.SDK_INT >= 23) piFlags |= PendingIntent.FLAG_IMMUTABLE;
@@ -496,14 +505,36 @@ public class TimerService extends Service {
 
     private boolean breakEndedShown;
 
+    /**
+     * A new session started: removes the end-of-session card, the daily reminder's leftover card
+     * and the separate cards of older versions, so only the timer card stays.
+     */
+    static void clearOldCards(Context c) {
+        try {
+            NotificationManager nm = (NotificationManager) c.getSystemService(NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            nm.cancel(NOTIF_END);
+            nm.cancel(ReminderService.NOTIF_ID);
+            for (int id : OLD_NOTIF_IDS) nm.cancel(id);
+        } catch (Exception ignored) {}
+    }
+
     /** The alert sound is over: replace the alarm card with a quiet "study session ended" card. */
-    private void settleStudyEndNotice() {
-        if (prefs == null || !prefs.getBoolean("study_end_pending", false)) return;
+    private boolean settleStudyEndNotice() {
+        if (prefs == null || !prefs.getBoolean("study_end_pending", false)) return false;
+        // The break already started by itself: no second card, the timer card says "study ended" for 10 minutes
+        if (prefs.getBoolean("running", false) && prefs.getInt("phase", 0) != 0
+                && !"free".equals(prefs.getString("timer_mode", "pomodoro"))) {
+            long endAt = prefs.getLong("study_end_at", System.currentTimeMillis());
+            prefs.edit().putBoolean("study_end_pending", false).putBoolean("study_end_shown", false)
+                    .putLong("study_end_merged_until", endAt + 10 * 60000L).apply();
+            refreshTimerNotificationNow();
+            return false;
+        }
         prefs.edit().putBoolean("study_end_pending", false).putBoolean("study_end_shown", true).apply();
         try {
             NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-            if (nm == null) return;
-            nm.cancel(11);
+            if (nm == null) return false;
             int piFlags = PendingIntent.FLAG_UPDATE_CURRENT;
             if (Build.VERSION.SDK_INT >= 23) piFlags |= PendingIntent.FLAG_IMMUTABLE;
             Intent open = new Intent(this, MainActivity.class);
@@ -526,17 +557,21 @@ public class TimerService extends Service {
             // Auto move to the short break on: the card stays 10 minutes. Off: until swiped or a study session starts.
             if (prefs.getBoolean("study_end_auto", true)) {
                 long left = 10 * 60000L - (System.currentTimeMillis() - prefs.getLong("study_end_at", System.currentTimeMillis()));
-                if (left <= 0) { prefs.edit().putBoolean("study_end_shown", false).apply(); return; }
+                if (left <= 0) { prefs.edit().putBoolean("study_end_shown", false).apply(); return false; }
                 if (Build.VERSION.SDK_INT >= 26) b.setTimeoutAfter(left);
                 else handler.postDelayed(this::clearStudyEndNotice, left);
             }
             nm.notify(NOTIF_STUDY_END, b.build());
+            return true;
         } catch (Exception ignored) {}
+        return false;
     }
 
     /** A new study session started (app or website): remove the "study session ended" card. */
     private void clearStudyEndNotice() {
-        if (prefs != null) prefs.edit().putBoolean("study_end_pending", false).putBoolean("study_end_shown", false).apply();
+        if (prefs != null) prefs.edit().putBoolean("study_end_pending", false).putBoolean("study_end_shown", false)
+                .putLong("study_end_merged_until", 0L).apply();
+        if (alarmPlayer != null) return;
         try {
             NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
             if (nm != null) nm.cancel(NOTIF_STUDY_END);
@@ -549,6 +584,9 @@ public class TimerService extends Service {
     }
 
     private void cancelBreakEndedNotification() {
+        pendingBreakCard = 0;
+        if (alarmPlayer != null) return; // same card as the ringing alert: it goes when the sound stops
+        if (!breakEndedShown) return;
         breakEndedShown = false;
         try {
             NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
@@ -649,7 +687,10 @@ public class TimerService extends Service {
 
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         if (nm != null) {
-            nm.notify(11, b.build());
+            for (int id : OLD_NOTIF_IDS) nm.cancel(id);
+            pendingBreakCard = 0;
+            breakEndedShown = false;
+            nm.notify(NOTIF_END, b.build());
         }
         if (endedPhase == 0 && prefs != null) {
             // After the alert, a quiet "study session ended" card stays in the shade
@@ -857,9 +898,25 @@ public class TimerService extends Service {
     }
 
     private void stopAlarmOnly() {
+        boolean wasRinging = alarmPlayer != null;
         handler.removeCallbacks(alarmTimeoutRunnable);
         stopAlarm();
-        settleStudyEndNotice();
+        boolean posted = settleStudyEndNotice();
+        if (pendingBreakCard > 0) {
+            int ended = pendingBreakCard;
+            pendingBreakCard = 0;
+            if (prefs != null && !prefs.getBoolean("running", false)) {
+                showBreakEndedNotification(ended, 0);
+                posted = true;
+            }
+        }
+        // Alert over and nothing replaces it: remove the alert card so it doesn't pile up
+        if (wasRinging && !posted) {
+            try {
+                NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                if (nm != null) nm.cancel(NOTIF_END);
+            } catch (Exception ignored) {}
+        }
         // The alert is over: bring back the ambient sounds if a study session is running
         handler.post(this::syncAmbientPlayback);
         try {
@@ -1066,6 +1123,11 @@ public class TimerService extends Service {
          .setContentIntent(piOpen)
          .setOngoing(true)
          .setOnlyAlertOnce(true);
+        // Study ended and the break started by itself: say it here instead of a second card (10 minutes)
+        if (!isFree && prefs != null && prefs.getInt("phase", 0) != 0
+                && System.currentTimeMillis() < prefs.getLong("study_end_merged_until", 0L)) {
+            b.setSubText("✓ انتهت جلسة المذاكرة");
+        }
 
 
         if (Build.VERSION.SDK_INT >= 21) {
@@ -1245,10 +1307,7 @@ public class TimerService extends Service {
     private void clearEndAlertsForNewSession() {
         stopAlarmOnly();
         cancelBreakEndedNotification();
-        try {
-            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-            if (nm != null) nm.cancel(11);
-        } catch (Exception ignored) {}
+        clearOldCards(this);
         if (prefs != null) prefs.edit().putBoolean("notif_hidden", false).apply();
     }
 

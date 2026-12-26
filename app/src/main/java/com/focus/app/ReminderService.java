@@ -29,7 +29,7 @@ public class ReminderService extends Service {
     public static final String ACTION_START_STUDY = "com.focus.app.REMINDER_START_STUDY";
     public static final String ACTION_DISMISS = "com.focus.app.REMINDER_DISMISS";
     private static final String CHANNEL = "focus_reminder";
-    private static final int NOTIF_ID = 40;
+    static final int NOTIF_ID = 40;
     private static final long RING_MS = 3 * 60 * 1000L;
 
     private final Handler handler = new Handler(Looper.getMainLooper());

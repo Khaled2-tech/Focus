@@ -671,8 +671,7 @@ public class MainActivity extends Activity {
             Intent i = new Intent(this, TimerService.class);
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
             try {
-                NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-                if (nm != null) nm.cancel(11);
+                TimerService.clearOldCards(this);
             } catch (Exception ignored) {}
             startButton.setText("إيقاف مؤقت");
             startTicker();
@@ -707,8 +706,7 @@ public class MainActivity extends Activity {
         Intent i = new Intent(this, TimerService.class);
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
         try {
-            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-            if (nm != null) nm.cancel(11);
+            TimerService.clearOldCards(this);
         } catch (Exception ignored) {}
         startButton.setText("إيقاف مؤقت");
         startTicker();
