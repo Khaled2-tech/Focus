@@ -326,7 +326,7 @@ public class SettingsActivity extends Activity {
         if (previewPlayer == null) { AlertSound.restore(this); return; }
         previewPlayer.setOnCompletionListener(mp -> stopAlertPreview());
         previewPlayer.start();
-        previewHandler.postDelayed(previewStopper, 8000);
+        previewHandler.postDelayed(previewStopper, 15000);
     }
 
     private void playDevicePreview() {
@@ -571,23 +571,6 @@ public class SettingsActivity extends Activity {
         alertAppChoice = buildAlertChoice(alertCard, "من أصوات التطبيق", R.drawable.ic_music, 10);
         alertDeviceChoice = buildAlertChoice(alertCard, "من أصوات الهاتف", R.drawable.ic_bell, 8);
         TextView changeBtn = alertAppChoice.change;
-        alertAppChoice.row.setOnClickListener(v -> {
-            String k = prefs.getString("alert_app_sound_key", "sparkle");
-            if ("device".equals(k) || k.isEmpty()) k = "sparkle";
-            prefs.edit().putString("alert_sound_key", k).putString("alert_sound_name", nameForSoundKey(k)).apply();
-            refreshAlertUi();
-            playAlertPreview(rawResForSoundKey(k));
-        });
-        alertDeviceChoice.change.setOnClickListener(v -> pickDeviceAlertSound());
-        alertDeviceChoice.row.setOnClickListener(v -> {
-            String u = prefs.getString("alert_device_uri", "");
-            if (u.isEmpty()) { pickDeviceAlertSound(); return; }
-            String n = prefs.getString("alert_device_name", "نغمة الهاتف");
-            prefs.edit().putString("alert_sound_key", "device").putString("alert_sound_name", n).apply();
-            refreshAlertUi();
-            playDevicePreview();
-        });
-
         // شبكة الأصوات المنسدلة (Expandable Grid)
         LinearLayout soundGrid = vertical();
         soundGrid.setVisibility(View.GONE);
@@ -651,7 +634,7 @@ public class SettingsActivity extends Activity {
                         .putString("alert_app_sound_key", item.key)
                         .putString("alert_sound_name", item.name).apply();
                 refreshAlertUi();
-                playAlertPreview(item.rawRes);
+                playAlertPreview(item.rawRes); // plays once, as a preview
             });
         }
         if (SOUND_ITEMS.length % 3 != 0 && currentRow != null) {
@@ -670,6 +653,31 @@ public class SettingsActivity extends Activity {
             boolean isVisible = soundGrid.getVisibility() == View.VISIBLE;
             soundGrid.setVisibility(isVisible ? View.GONE : View.VISIBLE);
             changeBtn.setText(isVisible ? "تغيير" : "إغلاق");
+            if (isVisible) stopAlertPreview();
+        });
+        // Tapping the app-sounds row picks it and opens the list straight away
+        alertAppChoice.row.setOnClickListener(v -> {
+            stopAlertPreview();
+            String k = prefs.getString("alert_app_sound_key", "sparkle");
+            if ("device".equals(k) || k.isEmpty()) k = "sparkle";
+            prefs.edit().putString("alert_sound_key", k).putString("alert_sound_name", nameForSoundKey(k)).apply();
+            refreshAlertUi();
+            soundGrid.setVisibility(View.VISIBLE);
+            changeBtn.setText("إغلاق");
+        });
+        Runnable closeAppList = () -> {
+            stopAlertPreview();
+            soundGrid.setVisibility(View.GONE);
+            changeBtn.setText("تغيير");
+        };
+        alertDeviceChoice.change.setOnClickListener(v -> { closeAppList.run(); pickDeviceAlertSound(); });
+        alertDeviceChoice.row.setOnClickListener(v -> {
+            closeAppList.run();
+            String u = prefs.getString("alert_device_uri", "");
+            if (u.isEmpty()) { pickDeviceAlertSound(); return; }
+            String n = prettyName(prefs.getString("alert_device_name", "نغمة الهاتف"));
+            prefs.edit().putString("alert_sound_key", "device").putString("alert_sound_name", n).apply();
+            refreshAlertUi();
         });
 
         // سلايدر مستوى التنبيه
@@ -933,18 +941,9 @@ public class SettingsActivity extends Activity {
 
         // Sound (device alarm sounds)
         reminderSoundText = txt(reminderSoundTitle(), 15, "#FFFFFF", true);
-        LinearLayout soundRow = reminderRow(rows, "صوت التنبيه", "اختر صوتًا من أصوات التنبيه في جهازك.", reminderSoundText);
-        soundRow.setOnClickListener(v -> {
-            Intent i = new Intent(android.media.RingtoneManager.ACTION_RINGTONE_PICKER);
-            i.putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TYPE, android.media.RingtoneManager.TYPE_ALARM);
-            i.putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TITLE, "صوت التذكير");
-            i.putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false);
-            i.putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true);
-            i.putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI, android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM));
-            i.putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, ReminderService.soundUri(this));
-            try { startActivityForResult(i, REQ_REMINDER_SOUND); }
-            catch (Exception e) { Toast.makeText(this, "تعذر فتح أصوات الجهاز", Toast.LENGTH_SHORT).show(); }
-        });
+        LinearLayout soundRow = reminderRow(rows, "صوت التنبيه", "اختر نغمة رنين من جهازك.", reminderSoundText);
+        soundRow.setOnClickListener(v -> showRingtonePicker("صوت التذكير", prefs.getString("reminder_sound_uri", ""),
+                prefs.getString("reminder_sound_name", ""), REQ_REMINDER_FILE, this::saveReminderSound));
 
         rows.setAlpha(ReminderScheduler.isEnabled(this) ? 1f : 0.5f);
         sw.setOnCheckedChangeListener((v, checked) -> {
@@ -973,7 +972,7 @@ public class SettingsActivity extends Activity {
         title.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
         head.addView(title);
         ImageView icon = new ImageView(this);
-        icon.setImageResource(R.drawable.ic_database);
+        icon.setImageResource(R.drawable.ic_database_import_export);
         icon.setColorFilter(c("#A88BFF"));
         LinearLayout.LayoutParams ip = lp(24, 24);
         ip.leftMargin = dp(8);
@@ -1242,9 +1241,11 @@ public class SettingsActivity extends Activity {
         try {
             String s = prefs.getString("reminder_sound_uri", "");
             if (s == null || s.isEmpty()) return "الافتراضي";
+            String saved = prefs.getString("reminder_sound_name", "");
+            if (!saved.isEmpty()) return prettyName(saved);
             android.media.Ringtone r = android.media.RingtoneManager.getRingtone(this, Uri.parse(s));
             String t = r != null ? r.getTitle(this) : null;
-            return t != null && !t.isEmpty() ? t : "صوت مختار";
+            return t != null && !t.isEmpty() ? prettyName(t) : "صوت مختار";
         } catch (Exception e) { return "صوت مختار"; }
     }
 
@@ -1296,6 +1297,7 @@ public class SettingsActivity extends Activity {
 
     @Override protected void onPause() {
         siteHandler.removeCallbacks(siteRefresh);
+        stopAlertPreview(); // leaving the page or the app stops any preview
         super.onPause();
     }
 
@@ -1441,6 +1443,8 @@ public class SettingsActivity extends Activity {
         e.setTextColor(Color.WHITE);
         e.setGravity(Gravity.CENTER);
         e.setBackground(null);
+        e.setPadding(0, 0, 0, 0);
+        e.setIncludeFontPadding(false);
         e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         e.setSelectAllOnFocus(true);
 
@@ -1702,6 +1706,8 @@ public class SettingsActivity extends Activity {
         if (resultCode != RESULT_OK || data == null) return;
         if (requestCode == REQ_EXPORT_DATA) { if (data.getData() != null) exportDataTo(data.getData()); return; }
         if (requestCode == REQ_IMPORT_DATA) { if (data.getData() != null) importDataFrom(data.getData()); return; }
+        if (requestCode == REQ_ALERT_FILE) { onSoundFilePicked(data, false); return; }
+        if (requestCode == REQ_REMINDER_FILE) { onSoundFilePicked(data, true); return; }
         if (requestCode == REQ_ALERT_DEVICE) {
             Uri picked = data.getParcelableExtra(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI);
             if (picked == null) return;
@@ -2014,10 +2020,10 @@ public class SettingsActivity extends Activity {
         boolean device = "device".equals(key);
         String appKey = device ? prefs.getString("alert_app_sound_key", "sparkle") : key;
         if (appKey.isEmpty() || "device".equals(appKey)) appKey = "sparkle";
-        if (alertAppChoice != null) alertAppChoice.name.setText(nameForSoundKey(appKey));
+        if (alertAppChoice != null) alertAppChoice.name.setText(prettyName(nameForSoundKey(appKey)));
         if (alertDeviceChoice != null) {
             String n = prefs.getString("alert_device_name", "");
-            alertDeviceChoice.name.setText(n.isEmpty() ? "لم تُختر نغمة بعد" : n);
+            alertDeviceChoice.name.setText(n.isEmpty() ? "لم تُختر نغمة بعد" : prettyName(n));
         }
         styleAlertChoice(alertAppChoice, !device);
         styleAlertChoice(alertDeviceChoice, device);
@@ -2025,16 +2031,211 @@ public class SettingsActivity extends Activity {
         if (alertVolumeBarRef != null) alertVolumeBarRef.setProgress(prefs.getInt("alert_volume_percent", 80));
     }
 
+    private static final int REQ_ALERT_FILE = 208;
+    private static final int REQ_REMINDER_FILE = 209;
+
     private void pickDeviceAlertSound() {
-        Intent i = new Intent(android.media.RingtoneManager.ACTION_RINGTONE_PICKER);
-        i.putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TYPE, android.media.RingtoneManager.TYPE_ALL);
-        i.putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TITLE, "صوت التنبيه من الهاتف");
-        i.putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false);
-        i.putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, false);
-        String cur = prefs.getString("alert_device_uri", "");
-        if (!cur.isEmpty()) i.putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(cur));
-        try { startActivityForResult(i, REQ_ALERT_DEVICE); }
-        catch (Exception e) { Toast.makeText(this, "تعذر فتح أصوات الهاتف", Toast.LENGTH_SHORT).show(); }
+        showRingtonePicker("صوت التنبيه من الهاتف", prefs.getString("alert_device_uri", ""),
+                prefs.getString("alert_device_name", ""), REQ_ALERT_FILE, (uri, name) -> saveAlertDevice(uri, name));
+    }
+
+    private void saveAlertDevice(Uri uri, String name) {
+        name = prettyName(name);
+        prefs.edit().putString("alert_device_uri", uri.toString()).putString("alert_device_name", name)
+                .putString("alert_sound_key", "device").putString("alert_sound_name", name).apply();
+        refreshAlertUi();
+    }
+
+    private void saveReminderSound(Uri uri, String name) {
+        name = prettyName(name);
+        prefs.edit().putString("reminder_sound_uri", uri.toString()).putString("reminder_sound_name", name).apply();
+        if (reminderSoundText != null) reminderSoundText.setText(reminderSoundTitle());
+    }
+
+    /** "Ring Tone_name" / "ringtoneName" -> "Ring Tone Name": capital first letter, small rest, spaces between words. */
+    static String prettyName(String s) {
+        if (s == null) return "";
+        s = s.trim();
+        int dot = s.lastIndexOf('.');
+        if (dot > 0 && s.length() - dot <= 5 && s.substring(dot + 1).matches("[A-Za-z0-9]{2,4}")) s = s.substring(0, dot);
+        s = s.replaceAll("([a-z])([A-Z])", "$1 $2").replaceAll("[_\\-]+", " ").replaceAll("\\s+", " ").trim();
+        StringBuilder out = new StringBuilder();
+        for (String w : s.split(" ")) {
+            if (w.isEmpty()) continue;
+            if (out.length() > 0) out.append(' ');
+            int cp = w.codePointAt(0);
+            if (Character.isLetter(cp) && Character.isUpperCase(Character.toUpperCase(cp)) && cp < 0x0250) {
+                out.append(w.substring(0, 1).toUpperCase(java.util.Locale.US)).append(w.substring(1).toLowerCase(java.util.Locale.US));
+            } else out.append(w);
+        }
+        return out.toString();
+    }
+
+    private interface SoundPick { void picked(Uri uri, String name); }
+
+    /**
+     * The phone's ringtones (not notification sounds) in a light list in the app's colours.
+     * Tapping a tone plays it once as a preview; the last row adds a sound from the phone's storage.
+     * The list is built only while it is open and freed when it closes.
+     */
+    private void showRingtonePicker(String title, String currentUri, String currentName, int fileReq, SoundPick onPick) {
+        final List<Uri> uris = new ArrayList<>();
+        final List<String> names = new ArrayList<>();
+        try {
+            android.media.RingtoneManager rm = new android.media.RingtoneManager(this);
+            rm.setType(android.media.RingtoneManager.TYPE_RINGTONE);
+            android.database.Cursor cur = rm.getCursor();
+            while (cur != null && cur.moveToNext()) {
+                Uri u = rm.getRingtoneUri(cur.getPosition());
+                if (u == null) continue;
+                uris.add(u);
+                names.add(prettyName(cur.getString(android.media.RingtoneManager.TITLE_COLUMN_INDEX)));
+            }
+        } catch (Exception ignored) {}
+        // A sound added earlier from storage stays at the top of the list
+        if (currentUri != null && !currentUri.isEmpty()) {
+            boolean found = false;
+            for (Uri u : uris) if (u.toString().equals(currentUri)) { found = true; break; }
+            if (!found) { uris.add(0, Uri.parse(currentUri)); names.add(0, prettyName(currentName == null || currentName.isEmpty() ? "صوت مختار" : currentName)); }
+        }
+        final int[] sel = { -1 };
+        for (int i = 0; i < uris.size(); i++) if (uris.get(i).toString().equals(currentUri)) sel[0] = i;
+
+        final android.app.Dialog dlg = new android.app.Dialog(this);
+        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        LinearLayout box = vertical();
+        box.setPadding(dp(16), dp(16), dp(16), dp(12));
+        box.setBackground(rounded(c("#202542"), 22, 0));
+
+        TextView head = txt(title, 17, "#FFFFFF", true);
+        head.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        if (faceBold != null) head.setTypeface(faceBold);
+        box.addView(head, lp(-1, 34));
+
+        ScrollView sv = new ScrollView(this);
+        LinearLayout list = vertical();
+        sv.addView(list);
+        final List<View> dots = new ArrayList<>();
+        final List<LinearLayout> rows = new ArrayList<>();
+        Runnable restyle = () -> {
+            for (int i = 0; i < rows.size(); i++) {
+                boolean on = i == sel[0];
+                rows.get(i).setBackground(on ? rounded(Color.argb(135, 81, 70, 216), 14, 0) : null);
+                GradientDrawable dot = new GradientDrawable();
+                dot.setShape(GradientDrawable.OVAL);
+                if (on) { dot.setColor(Color.WHITE); dot.setStroke(dp(5), c("#7432FF")); }
+                else { dot.setColor(Color.TRANSPARENT); dot.setStroke(dp(2), Color.argb(150, 255, 255, 255)); }
+                dots.get(i).setBackground(dot);
+            }
+        };
+        for (int i = 0; i < uris.size(); i++) {
+            final int idx = i;
+            LinearLayout r = horizontal();
+            r.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            r.setPadding(dp(12), dp(10), dp(12), dp(10));
+            View dot = new View(this);
+            LinearLayout.LayoutParams dp1 = lp(18, 18);
+            dp1.leftMargin = dp(10);
+            r.addView(dot, dp1);
+            TextView n = txt(names.get(i), 15, "#FFFFFF", false);
+            n.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+            n.setSingleLine(true);
+            n.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            if (faceText != null) n.setTypeface(faceText);
+            r.addView(n, new LinearLayout.LayoutParams(0, -2, 1));
+            r.setOnClickListener(v -> { sel[0] = idx; restyle.run(); startAlertPreview(uris.get(idx)); });
+            LinearLayout.LayoutParams rlp = lp(-1, -2);
+            rlp.topMargin = dp(2);
+            list.addView(r, rlp);
+            rows.add(r); dots.add(dot);
+        }
+        if (uris.isEmpty()) {
+            TextView none = txt("لا توجد نغمات رنين في الهاتف", 14, "#C4B8FF", false);
+            none.setGravity(Gravity.CENTER);
+            list.addView(none, lp(-1, 48));
+        }
+        restyle.run();
+        int maxH = (int) (getResources().getDisplayMetrics().heightPixels * 0.55f);
+        LinearLayout.LayoutParams svp = lp(-1, -2);
+        svp.topMargin = dp(6);
+        box.addView(sv, svp);
+        sv.post(() -> {
+            if (sv.getHeight() > maxH) { sv.getLayoutParams().height = maxH; sv.requestLayout(); }
+            if (sel[0] >= 0 && sel[0] < rows.size()) sv.scrollTo(0, Math.max(0, rows.get(sel[0]).getTop() - dp(40)));
+        });
+
+        // Last row: add from the phone's storage
+        LinearLayout add = horizontal();
+        add.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        add.setGravity(Gravity.CENTER);
+        add.setPadding(dp(12), dp(11), dp(12), dp(11));
+        add.setBackground(rounded(Color.argb(70, 255, 255, 255), 14, 1));
+        ImageView plus = new ImageView(this);
+        plus.setImageResource(R.drawable.ic_plus);
+        plus.setColorFilter(Color.WHITE);
+        LinearLayout.LayoutParams pp = lp(16, 16);
+        pp.leftMargin = dp(8);
+        add.addView(plus, pp);
+        TextView addT = txt("إضافة من وحدة تخزين الجهاز", 14, "#FFFFFF", true);
+        add.addView(addT);
+        LinearLayout.LayoutParams ap = lp(-1, -2);
+        ap.topMargin = dp(10);
+        box.addView(add, ap);
+        add.setOnClickListener(v -> {
+            dlg.dismiss();
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("audio/*");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            try { startActivityForResult(i, fileReq); }
+            catch (Exception e) { Toast.makeText(this, "تعذر فتح وحدة التخزين", Toast.LENGTH_SHORT).show(); }
+        });
+
+        LinearLayout btns = horizontal();
+        btns.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        TextView ok = txt("تم", 15, "#FFFFFF", true);
+        ok.setGravity(Gravity.CENTER);
+        ok.setBackground(rounded(c("#6252D0"), 22, 0));
+        TextView cancel = txt("إلغاء", 15, "#FFFFFF", true);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setBackground(rounded(Color.argb(40, 255, 255, 255), 22, 1));
+        LinearLayout.LayoutParams b1 = new LinearLayout.LayoutParams(0, dp(44), 1);
+        b1.leftMargin = dp(5);
+        LinearLayout.LayoutParams b2 = new LinearLayout.LayoutParams(0, dp(44), 1);
+        b2.rightMargin = dp(5);
+        btns.addView(ok, b1);
+        btns.addView(cancel, b2);
+        LinearLayout.LayoutParams bp = lp(-1, -2);
+        bp.topMargin = dp(12);
+        box.addView(btns, bp);
+        ok.setOnClickListener(v -> {
+            if (sel[0] >= 0) onPick.picked(uris.get(sel[0]), names.get(sel[0]));
+            dlg.dismiss();
+        });
+        cancel.setOnClickListener(v -> dlg.dismiss());
+
+        dlg.setContentView(box);
+        dlg.setOnDismissListener(d -> stopAlertPreview());
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            dlg.getWindow().setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.9f), -2);
+        }
+        dlg.show();
+        if (dlg.getWindow() != null)
+            dlg.getWindow().setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.9f), -2);
+    }
+
+    /** File picked from storage: keep permission to play it later, name it from the file. */
+    private void onSoundFilePicked(Intent data, boolean reminder) {
+        Uri uri = data.getData();
+        if (uri == null) return;
+        try { getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); } catch (Exception ignored) {}
+        String name = "صوت مختار";
+        try (android.database.Cursor q = getContentResolver().query(uri, new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (q != null && q.moveToFirst() && q.getString(0) != null) name = q.getString(0);
+        } catch (Exception ignored) {}
+        if (reminder) saveReminderSound(uri, name); else saveAlertDevice(uri, name);
     }
 
     @Override protected void onDestroy() {

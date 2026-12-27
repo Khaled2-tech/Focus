@@ -1150,12 +1150,13 @@ public class TimerService extends Service {
                 ambI.setAction(ACTION_TOGGLE_AMBIENT);
                 PendingIntent piAmb = PendingIntent.getService(this, 5, ambI, piFlags);
                 // Speaker when the ambience is playing, speaker with a slash when it is stopped
-                acts.add(new Notification.Action(ambOn ? R.drawable.ic_volume_on : R.drawable.ic_volume_off, ambOn ? "🔊" : "🔇", piAmb));
+                // One speaker only: the emoji label, no second icon next to it
+                acts.add(new Notification.Action(0, ambOn ? "🔊" : "🔇", piAmb));
             }
             // Arabic phones lay buttons right-to-left; on an English phone add them in reverse so the order is the same
-            boolean ltr = Build.VERSION.SDK_INT >= 17
-                    && getResources().getConfiguration().getLayoutDirection() == android.view.View.LAYOUT_DIRECTION_LTR;
-            if (ltr) java.util.Collections.reverse(acts);
+            // Samsung (One UI) lays notification buttons left-to-right even on Arabic phones, so add them from the left:
+            // speaker (far left), hide (middle), start / continue (far right)
+            java.util.Collections.reverse(acts);
             for (Notification.Action ac : acts) b.addAction(ac);
         }
 
