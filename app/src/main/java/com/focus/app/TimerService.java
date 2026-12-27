@@ -1153,10 +1153,17 @@ public class TimerService extends Service {
                 // One speaker only: the emoji label, no second icon next to it
                 acts.add(new Notification.Action(0, ambOn ? "🔊" : "🔇", piAmb));
             }
-            // Arabic phones lay buttons right-to-left; on an English phone add them in reverse so the order is the same
-            // Samsung (One UI) lays notification buttons left-to-right even on Arabic phones, so add them from the left:
-            // speaker (far left), hide (middle), start / continue (far right)
-            java.util.Collections.reverse(acts);
+            // The system draws the buttons in its own direction: right-to-left on an Arabic phone (first button
+            // on the far right), left-to-right on an English one. Reverse only on a left-to-right phone so
+            // start / continue / pause is always far right and hide is far left (or in the middle with the speaker)
+            boolean systemRtl = false;
+            if (Build.VERSION.SDK_INT >= 17) {
+                try {
+                    systemRtl = android.content.res.Resources.getSystem().getConfiguration().getLayoutDirection()
+                            == android.view.View.LAYOUT_DIRECTION_RTL;
+                } catch (Exception ignored) {}
+            }
+            if (!systemRtl) java.util.Collections.reverse(acts);
             for (Notification.Action ac : acts) b.addAction(ac);
         }
 
