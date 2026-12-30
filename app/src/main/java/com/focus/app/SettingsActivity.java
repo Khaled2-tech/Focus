@@ -311,6 +311,8 @@ public class SettingsActivity extends Activity {
     /** Stops the alert preview and gives the phone its alarm volume back. */
     private void stopAlertPreview() {
         previewHandler.removeCallbacks(previewStopper);
+        if (previewTone != null) { try { previewTone.stop(); } catch (Exception ignored) {} previewTone = null; }
+        if (previewExo != null) { try { previewExo.stop(); } catch (Exception ignored) {} previewExo = null; }
         if (previewPlayer != null) {
             try { previewPlayer.stop(); } catch (Exception ignored) {}
             try { previewPlayer.release(); } catch (Exception ignored) {}
@@ -320,10 +322,28 @@ public class SettingsActivity extends Activity {
     }
 
     /** Preview at the app slider's level (same as the real alert), at most 8 seconds. */
+    private android.media.Ringtone previewTone;
+    private AmbientLoopPlayer previewExo;
+
     private void startAlertPreview(Uri uri) {
         stopAlertPreview();
-        previewPlayer = AlertSound.create(this, uri, prefs.getFloat("alert_volume", 0.8f));
-        if (previewPlayer == null) { AlertSound.restore(this); return; }
+        float level = prefs.getFloat("alert_volume", 0.8f);
+        previewPlayer = AlertSound.create(this, uri, level);
+        if (previewPlayer == null) {
+            // Backups: the phone's own tone player, or the app's ambient player for the app's sounds
+            previewTone = AlertSound.systemTone(this, uri, level, false);
+            if (previewTone == null && "android.resource".equals(uri.getScheme())) {
+                try {
+                    int res = Integer.parseInt(uri.getLastPathSegment());
+                    previewExo = new AmbientLoopPlayer(this, true);
+                    previewExo.setLoop(false);
+                    previewExo.play(res, AlertSound.applyLevel(this, level));
+                } catch (Exception e) { previewExo = null; }
+            }
+            if (previewTone == null && previewExo == null) { AlertSound.restore(this); return; }
+            previewHandler.postDelayed(previewStopper, 15000);
+            return;
+        }
         previewPlayer.setOnCompletionListener(mp -> stopAlertPreview());
         previewPlayer.start();
         previewHandler.postDelayed(previewStopper, 15000);
@@ -366,6 +386,18 @@ public class SettingsActivity extends Activity {
         pageKey = getIntent() != null ? getIntent().getStringExtra(EXTRA_PAGE) : null;
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(bgColor);
+        if (pageKey == null) {
+            // Settings list: drawn gradient (no image kept in memory), light bar icons
+            root.setBackground(menuBackdrop(this));
+            if (Build.VERSION.SDK_INT >= 21) {
+                getWindow().setStatusBarColor(Color.parseColor("#141A3A"));
+                getWindow().setNavigationBarColor(Color.parseColor("#1B1D3D"));
+            }
+            if (Build.VERSION.SDK_INT >= 23) {
+                View decor = getWindow().getDecorView();
+                decor.setSystemUiVisibility(decor.getSystemUiVisibility() & ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+            }
+        }
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -374,7 +406,7 @@ public class SettingsActivity extends Activity {
         scroll.addView(page);
         root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
 
-        buildHeader(page, isDark);
+        if (pageKey != null) buildHeader(page, isDark);
         setContentView(root);
 
         if (pageKey == null) buildMenu(page);
@@ -784,6 +816,7 @@ public class SettingsActivity extends Activity {
     private final Runnable siteRefresh = new Runnable() {
         @Override public void run() {
             updateSiteConnectionState();
+            refreshMenuSite();
             siteHandler.postDelayed(this, 2000);
         }
     };
@@ -971,10 +1004,9 @@ public class SettingsActivity extends Activity {
         TextView title = txt("تصدير البيانات", compact ? 16 : 18, "#FFFFFF", true);
         title.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
         head.addView(title);
-        ImageView icon = new ImageView(this);
-        icon.setImageResource(R.drawable.ic_database_import_export);
-        icon.setColorFilter(c("#A88BFF"));
-        LinearLayout.LayoutParams ip = lp(24, 24);
+        // Same icon tile as the row in the settings list
+        View icon = tile(R.drawable.ic_database_import_export, "#64748B", 32, 11, 18);
+        LinearLayout.LayoutParams ip = lp(32, 32);
         ip.leftMargin = dp(8);
         head.addView(icon, ip);
         LinearLayout.LayoutParams hp = lp(-1, 38);
@@ -1249,13 +1281,24 @@ public class SettingsActivity extends Activity {
         } catch (Exception e) { return "صوت مختار"; }
     }
 
+    /** "متصل" / "متصل · جهاز واحد، 3 علامات تبويب" / "متصل · جهازان": tabs of one device are one device. */
+    static String connectedLabel() {
+        int tabs = FocusWebServer.getConnectedCount();
+        int dev = Math.max(1, FocusWebServer.getDeviceCount());
+        if (tabs <= 1) return "متصل";
+        String d = dev == 1 ? "جهاز واحد" : dev == 2 ? "جهازان" : dev <= 10 ? dev + " أجهزة" : dev + " جهازًا";
+        if (tabs <= dev) return "متصل · " + d;
+        String t = tabs == 2 ? "علامتا تبويب" : tabs <= 10 ? tabs + " علامات تبويب" : tabs + " علامة تبويب";
+        return "متصل · " + d + "، " + t;
+    }
+
     private void updateSiteConnectionState() {
         if (siteStateText == null) return;
         int n = FocusWebServer.getConnectedCount();
         boolean up = FocusWebServer.isServerUp();
         int dot;
         if (n > 0) {
-            siteStateText.setText(n == 1 ? "متصل" : "متصل (" + n + " أجهزة)");
+            siteStateText.setText(connectedLabel());
             dot = Color.parseColor("#4ADE80");
         } else if (up) {
             siteStateText.setText("غير متصل");
@@ -1293,6 +1336,7 @@ public class SettingsActivity extends Activity {
         siteHandler.post(siteRefresh);
         if (PAGE_OVERVIEW.equals(pageKey)) renderOverview();
         if (PAGE_TIMELINE.equals(pageKey)) renderTimeline();
+        if (pageKey == null && menuTodayValue != null) refreshMenu();
     }
 
     @Override protected void onPause() {
@@ -2285,77 +2329,353 @@ public class SettingsActivity extends Activity {
         startActivity(i);
     }
 
+    /* ---------- main settings list (design: gradient, hero card, colored icon tiles) ---------- */
+
+    // Noto Sans Arabic (with Latin), cut down to the letters the app uses: about 75KB each, loaded once per app run
+    private static Typeface notoRegular, notoBold, notoExtra;
+
+    private void loadMenuFonts() {
+        if (notoRegular != null) return;
+        notoRegular = asset("NotoSansArabic-Regular.ttf", Typeface.DEFAULT);
+        notoBold = asset("NotoSansArabic-Bold.ttf", Typeface.DEFAULT_BOLD);
+        notoExtra = asset("NotoSansArabic-ExtraBold.ttf", Typeface.DEFAULT_BOLD);
+    }
+
+    private TextView mText(String s, float sp, int color, Typeface face) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(sp);
+        t.setTextColor(color);
+        t.setTypeface(face);
+        t.setIncludeFontPadding(false);
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        return t;
+    }
+
+    private static int white(int alphaPercent) { return Color.argb(Math.round(alphaPercent * 2.55f), 255, 255, 255); }
+
+    private GradientDrawable glass(int radiusDp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(white(10));
+        g.setCornerRadius(dp(radiusDp));
+        g.setStroke(Math.max(1, dp(1) / 2 + 1), white(16));
+        return g;
+    }
+
+    /** Gradient of the settings list: deep navy to violet with a soft glow at the top. Drawn, no image in memory. */
+    static android.graphics.drawable.Drawable menuBackdrop(android.content.Context c) {
+        GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.parseColor("#141A3A"), Color.parseColor("#2A2160"), Color.parseColor("#3A2A7A"), Color.parseColor("#1B1D3D")});
+        GradientDrawable glow = new GradientDrawable();
+        glow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        glow.setColors(new int[]{Color.argb(56, 124, 108, 255), Color.argb(0, 124, 108, 255)});
+        glow.setGradientRadius(c.getResources().getDisplayMetrics().widthPixels * 0.75f);
+        glow.setGradientCenter(0.7f, 0.08f);
+        return new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{base, glow});
+    }
+
+    private TextView menuTodayValue, menuStreak, menuTimerValue, menuThemeSub, menuReminderSub, menuReminderValue,
+            menuOverviewSub, menuTimelineSub, menuRestSub, menuSiteSub;
+
     private void buildMenu(LinearLayout page) {
+        loadMenuFonts();
+        int side = dp(compact ? 14 : 18);
+        page.setPadding(side, dp(14), side, dp(28));
+
+        // Header: back on the right, title and subtitle next to it
+        LinearLayout head = horizontal();
+        head.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView back = new ImageView(this);
+        back.setImageResource(R.drawable.ic_chevron_left);
+        back.setColorFilter(Color.WHITE);
+        back.setPadding(dp(12), dp(12), dp(12), dp(12));
+        back.setContentDescription("رجوع");
+        GradientDrawable bb = new GradientDrawable();
+        bb.setColor(white(12)); bb.setCornerRadius(dp(15)); bb.setStroke(Math.max(1, dp(1) / 2 + 1), white(18));
+        back.setBackground(bb);
+        back.setOnClickListener(v -> onBackPressed());
+        head.addView(back, lp(46, 46));
+        TextView title = mText("الإعدادات", compact ? 26 : 30, Color.WHITE, notoExtra);
+        title.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, -2, 1);
+        tl.rightMargin = dp(14);
+        head.addView(title, tl);
+        LinearLayout.LayoutParams hl = lp(-1, 46);
+        hl.topMargin = dp(4);
+        page.addView(head, hl);
+
+        TextView sub = mText("خصّص Focus على طريقتك", 13, white(60), notoRegular);
+        sub.setGravity(Gravity.RIGHT);
+        sub.setTextDirection(View.TEXT_DIRECTION_RTL);
+        LinearLayout.LayoutParams sl = lp(-1, -2);
+        sl.rightMargin = dp(60);
+        sl.topMargin = dp(4);
+        sl.bottomMargin = dp(18);
+        page.addView(sub, sl);
+
+        // Hero: today's focus time and the streak
+        LinearLayout hero = horizontal();
+        hero.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        hero.setGravity(Gravity.CENTER_VERTICAL);
+        hero.setPadding(dp(16), dp(14), dp(16), dp(14));
+        hero.setBackground(glass(26));
+        hero.setClickable(true);
+        hero.setOnClickListener(v -> open(PAGE_OVERVIEW));
+        hero.addView(tile(R.drawable.ic_zap, "#5B4FE0", 48, 16, 26), lp(48, 48));
+        LinearLayout ht = vertical();
+        ht.setGravity(Gravity.RIGHT);
+        TextView small = mText("وقت التركيز (اليوم)", 13, white(65), notoRegular);
+        small.setTextDirection(View.TEXT_DIRECTION_RTL);
+        ht.addView(small);
+        menuTodayValue = mText("0M", compact ? 24 : 26, Color.WHITE, notoExtra);
+        menuTodayValue.setTextDirection(View.TEXT_DIRECTION_LTR);
+        LinearLayout.LayoutParams vl = lp(-2, -2);
+        vl.topMargin = dp(6);
+        ht.addView(menuTodayValue, vl);
+        LinearLayout.LayoutParams htl = new LinearLayout.LayoutParams(0, -2, 1);
+        htl.rightMargin = dp(14);
+        hero.addView(ht, htl);
+        menuStreak = mText("", 13, Color.WHITE, notoBold);
+        menuStreak.setTextDirection(View.TEXT_DIRECTION_RTL);
+        menuStreak.setPadding(dp(12), dp(7), dp(12), dp(7));
+        menuStreak.setBackground(rounded(c("#5B4FE0"), 14, 0));
+        menuStreak.setVisibility(View.GONE);
+        hero.addView(menuStreak, lp(-2, -2));
+        LinearLayout.LayoutParams hrl = lp(-1, -2);
+        hrl.bottomMargin = dp(16);
+        page.addView(hero, hrl);
+
+        sectionLabel(page, "الجلسات");
         LinearLayout g1 = menuGroup(page);
-        menuRow(g1, "المؤقت", R.drawable.ic_timer_settings, PAGE_TIMER, true);
-        menuRow(g1, "السمات", R.drawable.ic_palette, PAGE_THEMES, false);
-        menuRow(g1, "التذكير", R.drawable.ic_alarm, PAGE_REMINDER, false);
+        menuTimerValue = menuRow(g1, "المؤقت", "المدد، التنبيه، الأجواء", R.drawable.ic_timer_settings, "#5B4FE0", PAGE_TIMER, true)[1];
+        TextView[] th = menuRow(g1, "السمات", "", R.drawable.ic_palette, "#C04A8E", PAGE_THEMES, false);
+        menuThemeSub = th[0];
+        TextView[] rm = menuRow(g1, "التذكير", "", R.drawable.ic_alarm, "#E0703A", PAGE_REMINDER, false);
+        menuReminderSub = rm[0]; menuReminderValue = rm[1];
 
+        sectionLabel(page, "الإحصائيات");
         LinearLayout g2 = menuGroup(page);
-        menuRow(g2, "نظرة عامة", R.drawable.ic_overview, PAGE_OVERVIEW, true);
-        menuRow(g2, "الخط الزمني", R.drawable.ic_timeline, PAGE_TIMELINE, false);
-        menuRow(g2, "أيام الراحة", R.drawable.ic_rest_day, PAGE_REST, false);
+        menuOverviewSub = menuRow(g2, "نظرة عامة", "", R.drawable.ic_overview, "#2E8FD6", PAGE_OVERVIEW, true)[0];
+        menuTimelineSub = menuRow(g2, "الخط الزمني", "", R.drawable.ic_timeline, "#1FA487", PAGE_TIMELINE, false)[0];
+        menuRestSub = menuRow(g2, "الراحة", "", R.drawable.ic_rest_day, "#7A5CD6", PAGE_REST, false)[0];
 
+        sectionLabel(page, "البيانات والاتصال");
         LinearLayout g3 = menuGroup(page);
-        menuRow(g3, "تصدير البيانات", R.drawable.ic_database_import_export, PAGE_DATA, true);
-        menuRow(g3, "الاتصال بالموقع", R.drawable.ic_wifi, PAGE_CONNECTION, false);
+        menuRow(g3, "تصدير البيانات", "تصدير واستيراد الجلسات", R.drawable.ic_database_import_export, "#64748B", PAGE_DATA, true);
+        menuSiteSub = menuRow(g3, "الاتصال بالموقع", "", R.drawable.ic_wifi, "#2E9B57", PAGE_CONNECTION, false)[0];
+
+        refreshMenu();
+    }
+
+    /** Colored square with a white icon. */
+    private View tile(int icon, String color, int sizeDp, int radiusDp, int iconDp) {
+        FrameLayout f = new FrameLayout(this);
+        f.setBackground(rounded(c(color), radiusDp, 0));
+        ImageView ic = new ImageView(this);
+        ic.setImageResource(icon);
+        ic.setColorFilter(Color.WHITE, android.graphics.PorterDuff.Mode.SRC_IN);
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(dp(iconDp), dp(iconDp));
+        p.gravity = Gravity.CENTER;
+        f.addView(ic, p);
+        return f;
+    }
+
+    private void sectionLabel(LinearLayout page, String s) {
+        TextView t = mText(s, 12, white(55), notoBold);
+        t.setGravity(Gravity.RIGHT);
+        t.setTextDirection(View.TEXT_DIRECTION_RTL);
+        LinearLayout.LayoutParams p = lp(-1, -2);
+        p.rightMargin = dp(16);
+        p.bottomMargin = dp(7);
+        page.addView(t, p);
     }
 
     private LinearLayout menuGroup(LinearLayout page) {
         LinearLayout g = vertical();
         g.setPadding(0, dp(4), 0, dp(4));
-        int nightMode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
-        boolean isDark = nightMode == Configuration.UI_MODE_NIGHT_YES;
-        g.setBackground(isDark ? rounded(Color.argb(56, 255, 255, 255), 26, 1) : rounded(Color.parseColor("#202542"), 26, 0));
+        g.setBackground(glass(26));
         g.setClipToOutline(true);
         g.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
         LinearLayout.LayoutParams p = lp(-1, -2);
-        p.topMargin = dp(16);
+        p.bottomMargin = dp(16);
         page.addView(g, p);
         return g;
     }
 
-    private void menuRow(LinearLayout group, String title, int icon, String key, boolean first) {
+    /** Row: icon tile, title, subtitle, value, chevron. Returns {subtitle, value}. */
+    private TextView[] menuRow(LinearLayout group, String title, String subText, int icon, String color, String key, boolean first) {
         if (!first) {
-            View dots = dottedLine();
-            LinearLayout.LayoutParams dp1 = lp(-1, 4);
-            dp1.leftMargin = dp(20);
-            dp1.rightMargin = dp(60);
-            group.addView(dots, dp1);
+            LinearLayout.LayoutParams dl = lp(-1, 2);
+            dl.leftMargin = dp(18);
+            dl.rightMargin = dp(70);
+            group.addView(dottedLine(), dl);
         }
         LinearLayout row = horizontal();
         row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(20), 0, dp(20), 0);
+        row.setPadding(dp(16), dp(compact ? 10 : 12), dp(16), dp(compact ? 10 : 12));
         row.setClickable(true);
         row.setFocusable(true);
         android.util.TypedValue tv = new android.util.TypedValue();
         if (getTheme().resolveAttribute(android.R.attr.selectableItemBackground, tv, true)) row.setBackgroundResource(tv.resourceId);
 
-        ImageView ic = new ImageView(this);
-        ic.setImageResource(icon);
-        ic.setColorFilter(c("#A88BFF"));
-        ic.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        LinearLayout.LayoutParams ip = lp(24, 24);
-        ip.leftMargin = dp(16);
-        row.addView(ic, ip);
+        row.addView(tile(icon, color, 40, 13, 22), lp(40, 40));
 
-        TextView t = txt(title, compact ? 16 : 17, "#FFFFFF", true);
-        t.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-        row.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout texts = vertical();
+        texts.setGravity(Gravity.RIGHT);
+        TextView t = mText(title, compact ? 15 : 16, Color.WHITE, notoBold);
+        t.setTextDirection(View.TEXT_DIRECTION_RTL);
+        texts.addView(t);
+        TextView sub = mText(subText, 12, white(58), notoRegular);
+        sub.setTextDirection(View.TEXT_DIRECTION_RTL);
+        LinearLayout.LayoutParams sp = lp(-2, -2);
+        sp.topMargin = dp(4);
+        texts.addView(sub, sp);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, -2, 1);
+        tp.rightMargin = dp(12);
+        tp.leftMargin = dp(8);
+        row.addView(texts, tp);
+
+        TextView val = mText("", 13, white(60), notoRegular);
+        val.setTextDirection(View.TEXT_DIRECTION_LTR);
+        val.setVisibility(View.GONE);
+        LinearLayout.LayoutParams vp = lp(-2, -2);
+        vp.leftMargin = dp(6);
+        row.addView(val, vp);
+
+        ImageView ch = new ImageView(this);
+        ch.setImageResource(R.drawable.ic_chevron_left);   // points left in this list: opens the page
+        ch.setRotation(180);
+        ch.setColorFilter(white(50));
+        row.addView(ch, lp(16, 16));
 
         row.setOnClickListener(v -> open(key));
-        group.addView(row, lp(-1, compact ? 58 : 62));
+        group.addView(row, lp(-1, -2));
+        return new TextView[]{sub, val};
+    }
+
+    private static void setOrHide(TextView t, String s) {
+        if (t == null) return;
+        t.setText(s == null ? "" : s);
+        t.setVisibility(s == null || s.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    /** Values on the list: quick ones now, the session numbers from a background read so the screen opens at once. */
+    private void refreshMenu() {
+        if (menuTodayValue == null) return;
+        boolean free = "free".equals(prefs.getString("timer_mode", "pomodoro"));
+        setOrHide(menuTimerValue, free ? "حر" : prefs.getInt("study_minutes", 25) + " / " + prefs.getInt("short_minutes", 5) + " / " + prefs.getInt("long_minutes", 15));
+
+        String theme = prefs.getString("custom_background_uri", null) != null ? "صورة من الجهاز" : prefs.getString("selected_theme", "Morning Sun");
+        setOrHide(menuThemeSub, theme);
+
+        boolean rOn = prefs.getBoolean("reminder_enabled", false);
+        setOrHide(menuReminderSub, rOn ? "كل يوم" : "متوقف");
+        if (rOn) {
+            java.util.Calendar cal = java.util.Calendar.getInstance();
+            cal.set(java.util.Calendar.HOUR_OF_DAY, prefs.getInt("reminder_hour", 20));
+            cal.set(java.util.Calendar.MINUTE, prefs.getInt("reminder_minute", 0));
+            setOrHide(menuReminderValue, new java.text.SimpleDateFormat("h:mm a", java.util.Locale.US).format(cal.getTime()));
+        } else setOrHide(menuReminderValue, null);
+
+        // Timeline progress
+        long st = parseDay(rmStart()).getTimeInMillis(), en = parseDay(rmEnd()).getTimeInMillis();
+        long now = System.currentTimeMillis();
+        String tl;
+        if (en <= st) tl = "حدّد بداية ونهاية الخطة";
+        else if (now < st) tl = "لم تبدأ بعد";
+        else if (now >= en) tl = "انتهت الخطة";
+        else tl = "مضى " + Math.round((now - st) * 100.0 / (en - st)) + "% من الخطة";
+        setOrHide(menuTimelineSub, tl);
+
+        // Rest days
+        String rest;
+        List<Integer> days = RestDays.days(this);
+        if (!RestDays.isEnabled(this) || days.isEmpty()) rest = "متوقفة";
+        else if (days.size() >= 7) rest = "كل الأيام";
+        else {
+            StringBuilder sb = new StringBuilder();
+            for (int d : RestDays.ORDER) if (days.contains(d)) {
+                if (sb.length() > 0) sb.append("، ");
+                sb.append(RestDays.NAMES[java.util.Arrays.asList(6, 0, 1, 2, 3, 4, 5).indexOf(d)]);
+            }
+            rest = sb.toString();
+        }
+        setOrHide(menuRestSub, rest);
+
+        refreshMenuSite();
+
+        final android.content.Context app = getApplicationContext();
+        new Thread(() -> {
+            final long[] r = menuStats(app);
+            runOnUiThread(() -> {
+                if (isFinishing() || menuTodayValue == null) return;
+                menuTodayValue.setText(hm(r[0]));
+                setOrHide(menuOverviewSub, "هذا الأسبوع " + hm(r[1]));
+                int n = (int) r[2];
+                if (n <= 0) menuStreak.setVisibility(View.GONE);
+                else {
+                    String d = n == 1 ? "يوم واحد" : n == 2 ? "يومان" : n <= 10 ? n + " أيام" : n + " يومًا";
+                    menuStreak.setText(d + " 🔥");
+                    menuStreak.setVisibility(View.VISIBLE);
+                }
+            });
+        }, "focus-menu-stats").start();
+    }
+
+    private void refreshMenuSite() {
+        if (menuSiteSub == null) return;
+        String s;
+        if (FocusWebServer.getConnectedCount() > 0) s = "● " + connectedLabel();
+        else if (FocusWebServer.isServerUp()) s = "Focus.Local · بانتظار الموقع";
+        else s = "متوقف · يحتاج Wi‑Fi أو نقطة اتصال";
+        menuSiteSub.setText(s);
+        menuSiteSub.setVisibility(View.VISIBLE);
+        if (s.startsWith("●")) {
+            android.text.SpannableString sp = new android.text.SpannableString(s);
+            sp.setSpan(new android.text.style.ForegroundColorSpan(c("#4ADE80")), 0, 1, 0);
+            menuSiteSub.setText(sp);
+        }
+    }
+
+    /** {today seconds, this week seconds, streak days}. Rest days without sessions don't break the streak. */
+    private static long[] menuStats(android.content.Context c) {
+        long now = System.currentTimeMillis();
+        long today = dayStart(now), tomorrow = addDays(today, 1), ws = weekStart(now), we = addDays(ws, 7);
+        long todaySecs = 0, weekSecs = 0;
+        java.util.HashSet<Long> studied = new java.util.HashSet<>();
+        org.json.JSONArray all = SessionLog.all(c);
+        for (int i = 0; i < all.length(); i++) {
+            org.json.JSONObject o = all.optJSONObject(i);
+            if (o == null) continue;
+            String t = o.optString("type");
+            if (!t.equals("focus") && !t.equals("free")) continue;
+            long end = o.optLong("end"), secs = o.optLong("seconds");
+            if (end <= 0 || secs <= 0) continue;
+            if (end >= today && end < tomorrow) todaySecs += secs;
+            if (end >= ws && end < we) weekSecs += secs;
+            studied.add(dayStart(end));
+        }
+        int streak = 0;
+        long day = studied.contains(today) ? today : addDays(today, -1);
+        for (int guard = 0; guard < 3660; guard++) {
+            if (studied.contains(day)) streak++;
+            else if (!RestDays.isRestDay(c, day)) break;
+            day = addDays(day, -1);
+        }
+        return new long[]{todaySecs, weekSecs, streak};
     }
 
     /** "........" between two items, like the One UI 8 settings list. */
     private View dottedLine() {
         return new View(this) {
             final android.graphics.Paint pt = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-            { pt.setColor(Color.argb(70, 255, 255, 255)); }
+            { pt.setColor(white(22)); }
             @Override protected void onDraw(android.graphics.Canvas cv) {
-                float r = dp(1), step = dp(6), y = getHeight() / 2f;
-                for (float x = r; x <= getWidth() - r; x += step) cv.drawCircle(x, y, r, pt);
+                float r = getHeight() / 2f, step = r * 4f, y = getHeight() / 2f;
+                for (float x = getWidth() - r; x >= r; x -= step) cv.drawCircle(x, y, r, pt);
             }
         };
     }

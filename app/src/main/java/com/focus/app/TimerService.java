@@ -65,6 +65,11 @@ public class TimerService extends Service {
     private SharedPreferences prefs;
     private PowerManager.WakeLock wakeLock;
     private MediaPlayer alarmPlayer;
+    /** Phone tone played by the phone's own player when the app's player can't open it. */
+    private android.media.Ringtone alarmTone;
+    /** Backup player for the app's own sounds when the phone's player can't open them. */
+    private AmbientLoopPlayer alarmExo;
+    private boolean isRinging() { return alarmPlayer != null || alarmTone != null || alarmExo != null; }
     // Several ambient sounds can play together (like Flocus): one seamless player per selected sound
     private final java.util.Map<String, AmbientLoopPlayer> ambientPlayers = new java.util.HashMap<>();
 
@@ -94,7 +99,7 @@ public class TimerService extends Service {
                 return;
             }
             if ((prefs.getBoolean("study_end_shown", false) || prefs.getBoolean("study_end_pending", false))
-                    && studySessionActive() && alarmPlayer == null) {
+                    && studySessionActive() && !isRinging()) {
                 clearStudyEndNotice();
             }
             boolean isFree = "free".equals(prefs.getString("timer_mode", "pomodoro"));
@@ -249,7 +254,7 @@ public class TimerService extends Service {
                 }
                 return START_STICKY;
             } else if (ACTION_STOP_ALARM.equals(act)) {
-                boolean ringing = alarmPlayer != null;
+                boolean ringing = isRinging();
                 stopAlarmOnly();
                 if (!ringing) {
                     // Pressed after the sound was already over: just remove the card
@@ -434,8 +439,9 @@ public class TimerService extends Service {
                 .putLong("session_duration_ms", dur)
                 .putLong("remaining_ms", dur);
 
-        playAlarmForPhase(phase);
+        // Alert screen first, then the sound right after it (no wait between them)
         showCompletionAlert(phase);
+        playAlarmForPhase(phase);
 
         if (advance) {
             editor.putBoolean("running", true).putLong("end_at", System.currentTimeMillis() + dur).apply();
@@ -461,7 +467,7 @@ public class TimerService extends Service {
 
     /** Card in the notification shade after a break ends (same look as the timer card) with a "start study" button. */
     private void showBreakEndedNotification(int endedPhase, long studyMs) {
-        if (alarmPlayer != null) { pendingBreakCard = endedPhase; return; }
+        if (isRinging()) { pendingBreakCard = endedPhase; return; }
         try {
             int piFlags = PendingIntent.FLAG_UPDATE_CURRENT;
             if (Build.VERSION.SDK_INT >= 23) piFlags |= PendingIntent.FLAG_IMMUTABLE;
@@ -571,7 +577,7 @@ public class TimerService extends Service {
     private void clearStudyEndNotice() {
         if (prefs != null) prefs.edit().putBoolean("study_end_pending", false).putBoolean("study_end_shown", false)
                 .putLong("study_end_merged_until", 0L).apply();
-        if (alarmPlayer != null) return;
+        if (isRinging()) return;
         try {
             NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
             if (nm != null) nm.cancel(NOTIF_STUDY_END);
@@ -585,7 +591,7 @@ public class TimerService extends Service {
 
     private void cancelBreakEndedNotification() {
         pendingBreakCard = 0;
-        if (alarmPlayer != null) return; // same card as the ringing alert: it goes when the sound stops
+        if (isRinging()) return; // same card as the ringing alert: it goes when the sound stops
         if (!breakEndedShown) return;
         breakEndedShown = false;
         try {
@@ -699,12 +705,9 @@ public class TimerService extends Service {
                     .putLong("study_end_at", System.currentTimeMillis()).apply();
         }
 
-        try {
-            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
-            if (pm != null && !pm.isInteractive()) {
-                startActivity(alertIntent);
-            }
-        } catch (Exception ignored) {}
+        // Open the alert screen right away. Android allows it when the app is on screen, when the screen is off,
+        // or when "display over other apps" is on; otherwise the full-screen notification above shows it.
+        try { startActivity(alertIntent); } catch (Exception ignored) {}
     }
 
     private int minutesFor(int phase) {
@@ -797,7 +800,7 @@ public class TimerService extends Service {
         boolean shouldPlay = prefs.getBoolean("running", false)
                 && isStudy
                 && prefs.getBoolean("ambient_play_enabled", false)
-                && alarmPlayer == null;   // stay silent while the alert sound plays
+                && !isRinging();   // stay silent while the alert sound plays
         java.util.List<String> keys = selectedAmbientKeys();
         if (!shouldPlay || keys.isEmpty()) {
             stopAmbientPlayback();
@@ -876,13 +879,35 @@ public class TimerService extends Service {
             if ("device".equals(soundKey)) {
                 // A tone picked from the phone's own sounds
                 String u = prefs.getString("alert_device_uri", "");
-                uri = u.isEmpty() ? android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION) : android.net.Uri.parse(u);
+                uri = u.isEmpty() ? android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE) : android.net.Uri.parse(u);
             } else {
                 uri = AlertSound.raw(this, resId);
             }
             // Level comes from the app's slider, not from the phone's volume
             alarmPlayer = AlertSound.create(getApplicationContext(), uri, vol);
-            if (alarmPlayer == null && "device".equals(soundKey)) alarmPlayer = AlertSound.create(getApplicationContext(), AlertSound.raw(this, R.raw.sparkle), vol);
+            if (alarmPlayer == null && "device".equals(soundKey)) {
+                // The phone's own player can read tones the app can't open
+                alarmTone = AlertSound.systemTone(getApplicationContext(), uri, vol, true);
+                if (alarmTone != null) {
+                    handler.postDelayed(alarmTimeoutRunnable, ALERT_RING_MS);
+                    if (Build.VERSION.SDK_INT < 28) handler.postDelayed(toneLoop, 1000);
+                    return;
+                }
+                alarmPlayer = AlertSound.create(getApplicationContext(), AlertSound.raw(this, R.raw.sparkle), vol);
+            }
+            if (alarmPlayer == null) {
+                // The app's own sound through the same player as the ambient sounds
+                int res = "device".equals(soundKey) ? R.raw.sparkle : resId;
+                try {
+                    float gain = AlertSound.applyLevel(getApplicationContext(), vol);
+                    alarmExo = new AmbientLoopPlayer(getApplicationContext(), true);
+                    alarmExo.play(res, gain);
+                    handler.postDelayed(alarmTimeoutRunnable, ALERT_RING_MS);
+                    return;
+                } catch (Exception e) {
+                    alarmExo = null;
+                }
+            }
             if (alarmPlayer == null) {
                 stopAlarmOnly();
                 return;
@@ -898,7 +923,7 @@ public class TimerService extends Service {
     }
 
     private void stopAlarmOnly() {
-        boolean wasRinging = alarmPlayer != null;
+        boolean wasRinging = isRinging();
         handler.removeCallbacks(alarmTimeoutRunnable);
         stopAlarm();
         boolean posted = settleStudyEndNotice();
@@ -924,7 +949,25 @@ public class TimerService extends Service {
         } catch (Exception ignored) {}
     }
 
+    /** Phones older than Android 9 can't loop a phone tone: start it again when it ends. */
+    private final Runnable toneLoop = new Runnable() {
+        @Override public void run() {
+            if (alarmTone == null) return;
+            try { if (!alarmTone.isPlaying()) alarmTone.play(); } catch (Exception ignored) {}
+            handler.postDelayed(this, 1000);
+        }
+    };
+
     private void stopAlarm() {
+        handler.removeCallbacks(toneLoop);
+        if (alarmTone != null) {
+            try { alarmTone.stop(); } catch (Exception ignored) {}
+            alarmTone = null;
+        }
+        if (alarmExo != null) {
+            try { alarmExo.stop(); } catch (Exception ignored) {}
+            alarmExo = null;
+        }
         if (alarmPlayer != null) {
             try {
                 if (alarmPlayer.isPlaying()) alarmPlayer.stop();

@@ -35,6 +35,7 @@ public class ReminderService extends Service {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable autoStop = this::finishRinging;
     private MediaPlayer player;
+    private android.media.Ringtone tone;
     private PowerManager.WakeLock wakeLock;
 
     @Override public IBinder onBind(Intent intent) { return null; }
@@ -136,9 +137,24 @@ public class ReminderService extends Service {
             player.prepare();
             player.start();
         } catch (Exception e) {
+            try { if (player != null) player.release(); } catch (Exception ignored) {}
+            player = null;
+            // The phone's own tone player can read tones the app can't open
+            try {
+                tone = RingtoneManager.getRingtone(this, soundUri(this));
+                if (tone != null) {
+                    if (Build.VERSION.SDK_INT >= 21) tone.setAudioAttributes(new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+                    if (Build.VERSION.SDK_INT >= 28) tone.setLooping(true);
+                    tone.play();
+                    handler.removeCallbacks(autoStop);
+                    handler.postDelayed(autoStop, RING_MS);
+                    return;
+                }
+            } catch (Exception ignored) { tone = null; }
             // Fall back to the default alarm sound
             try {
-                if (player != null) player.release();
                 player = MediaPlayer.create(this, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM));
                 if (player != null) { player.setLooping(true); player.start(); }
             } catch (Exception ignored) {}
@@ -149,6 +165,7 @@ public class ReminderService extends Service {
 
     private void stopSound() {
         handler.removeCallbacks(autoStop);
+        if (tone != null) { try { tone.stop(); } catch (Exception ignored) {} tone = null; }
         if (player != null) {
             try { player.stop(); } catch (Exception ignored) {}
             try { player.release(); } catch (Exception ignored) {}

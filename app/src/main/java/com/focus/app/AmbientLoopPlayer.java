@@ -33,8 +33,20 @@ final class AmbientLoopPlayer {
     private int rawRes;
     private float volume = 0.70f;
 
+    /** true: plays on the alarm channel (alert sound backup), false: ambient sound on the media channel. */
+    private final boolean alarm;
+    private boolean loop = true;
+
+    /** false: the sound plays once (alert preview). */
+    void setLoop(boolean l) { loop = l; }
+
     AmbientLoopPlayer(Context context) {
+        this(context, false);
+    }
+
+    AmbientLoopPlayer(Context context, boolean alarm) {
         this.context = context.getApplicationContext();
+        this.alarm = alarm;
     }
 
     void play(int resId, float vol) {
@@ -60,10 +72,10 @@ final class AmbientLoopPlayer {
                     .setLoadControl(loadControl)
                     .build();
             player.setAudioAttributes(new AudioAttributes.Builder()
-                    .setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .setUsage(alarm ? C.USAGE_ALARM : C.USAGE_MEDIA)
+                    .setContentType(alarm ? C.AUDIO_CONTENT_TYPE_SONIFICATION : C.AUDIO_CONTENT_TYPE_MUSIC)
                     .build(), /* handleAudioFocus= */ false);   // sounds must not pause each other
-            player.setRepeatMode(Player.REPEAT_MODE_ONE);
+            player.setRepeatMode(loop ? Player.REPEAT_MODE_ONE : Player.REPEAT_MODE_OFF);
             player.setVolume(volume);
             player.setMediaItem(MediaItem.fromUri(
                     Uri.parse("android.resource://" + ctx.getPackageName() + "/" + resId)));

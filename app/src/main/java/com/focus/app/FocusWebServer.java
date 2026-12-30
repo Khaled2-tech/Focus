@@ -297,6 +297,16 @@ public class FocusWebServer extends NanoWSD {
     }
 
     private static volatile int connectedCount = 0;
+    /** Devices connected right now: tabs of the same device (same address on the Wi-Fi) count once. */
+    private static volatile int deviceCount = 0;
+    public static int getDeviceCount() { return deviceCount; }
+
+    private void recount() {
+        java.util.Set<String> devices = new java.util.HashSet<>();
+        for (FocusSocket s : activeSockets) devices.add(s.device);
+        connectedCount = activeSockets.size();
+        deviceCount = devices.size();
+    }
     private static volatile boolean serverUp = false;
 
     /** Number of website pages connected right now (shown in the app settings). */
@@ -305,11 +315,11 @@ public class FocusWebServer extends NanoWSD {
     private static volatile boolean wifiOff = false;
     public static boolean isWifiOff() { return wifiOff; }
     public static void setWifiOff(boolean off) { wifiOff = off; }
-    public static void setServerUp(boolean up) { serverUp = up; if (!up) connectedCount = 0; }
+    public static void setServerUp(boolean up) { serverUp = up; if (!up) { connectedCount = 0; deviceCount = 0; } }
 
     void addSocket(FocusSocket socket) {
         activeSockets.add(socket);
-        connectedCount = activeSockets.size();
+        recount();
         if (listener != null) {
             JSONObject state = listener.onRequestSyncState();
             if (state != null) {
@@ -364,7 +374,7 @@ public class FocusWebServer extends NanoWSD {
 
     void removeSocket(FocusSocket socket) {
         activeSockets.remove(socket);
-        connectedCount = activeSockets.size();
+        recount();
     }
 
     public void broadcastState(String mode, String phase, long remainingSeconds, long totalSeconds, boolean isRunning) {
@@ -604,9 +614,22 @@ public class FocusWebServer extends NanoWSD {
     private static class FocusSocket extends NanoWSD.WebSocket {
         private final FocusWebServer server;
 
+        /** Address of the device on the Wi-Fi: every tab of one device has the same one. */
+        final String device;
+
         public FocusSocket(FocusWebServer server, NanoHTTPD.IHTTPSession handshake) {
             super(handshake);
             this.server = server;
+            String ip = null;
+            try {
+                java.util.Map<String, String> h = handshake.getHeaders();
+                if (h != null) ip = h.get("remote-addr");
+                if (ip == null && h != null) ip = h.get("http-client-ip");
+            } catch (Exception ignored) {}
+            if (ip == null || ip.isEmpty()) ip = "?" + System.identityHashCode(this);
+            if (ip.startsWith("::ffff:")) ip = ip.substring(7);
+            if (ip.equals("::1") || ip.equals("0:0:0:0:0:0:0:1")) ip = "127.0.0.1";
+            device = ip;
         }
 
         @Override
