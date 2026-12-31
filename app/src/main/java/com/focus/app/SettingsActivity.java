@@ -386,12 +386,13 @@ public class SettingsActivity extends Activity {
         pageKey = getIntent() != null ? getIntent().getStringExtra(EXTRA_PAGE) : null;
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(bgColor);
-        if (pageKey == null) {
-            // Settings list: drawn gradient (no image kept in memory), light bar icons
-            root.setBackground(menuBackdrop(this));
+        boolean timelinePage = PAGE_TIMELINE.equals(pageKey);
+        if (pageKey == null || timelinePage) {
+            // Settings list / timeline: drawn gradient (no image kept in memory), light bar icons
+            root.setBackground(timelinePage ? timelineBackdrop(this) : menuBackdrop(this));
             if (Build.VERSION.SDK_INT >= 21) {
-                getWindow().setStatusBarColor(Color.parseColor("#141A3A"));
-                getWindow().setNavigationBarColor(Color.parseColor("#1B1D3D"));
+                getWindow().setStatusBarColor(Color.parseColor(timelinePage ? "#36286B" : "#141A3A"));
+                getWindow().setNavigationBarColor(Color.parseColor(timelinePage ? "#1B1839" : "#1B1D3D"));
             }
             if (Build.VERSION.SDK_INT >= 23) {
                 View decor = getWindow().getDecorView();
@@ -441,6 +442,7 @@ public class SettingsActivity extends Activity {
 
     /** Back arrow on the right, page name in the middle, «حفظ» on the left only on the timer page. */
     private void buildHeader(LinearLayout page, boolean isDark) {
+        if (PAGE_TIMELINE.equals(pageKey)) { glassHeader(page); return; }
         FrameLayout header = new FrameLayout(this);
         header.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
 
@@ -2999,33 +3001,72 @@ public class SettingsActivity extends Activity {
         return out;
     }
 
+    /** Timeline page gradient: violet at the top fading to deep navy, soft glow in the middle. Drawn, no image. */
+    static android.graphics.drawable.Drawable timelineBackdrop(android.content.Context c) {
+        GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.parseColor("#36286B"), Color.parseColor("#442F81"), Color.parseColor("#3C2B77"), Color.parseColor("#292055"), Color.parseColor("#1B1839")});
+        GradientDrawable glow = new GradientDrawable();
+        glow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        glow.setColors(new int[]{Color.argb(70, 132, 96, 230), Color.argb(0, 132, 96, 230)});
+        glow.setGradientRadius(c.getResources().getDisplayMetrics().widthPixels * 0.85f);
+        glow.setGradientCenter(0.5f, 0.32f);
+        return new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{base, glow});
+    }
+
+    /** Header of the glass pages: back button on the right, big title next to it. */
+    private void glassHeader(LinearLayout page) {
+        loadMenuFonts();
+        LinearLayout head = horizontal();
+        head.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView back = new ImageView(this);
+        back.setImageResource(R.drawable.ic_chevrons_back);
+        back.setColorFilter(Color.WHITE);
+        back.setPadding(dp(11), dp(11), dp(11), dp(11));
+        back.setContentDescription("رجوع");
+        GradientDrawable bb = new GradientDrawable();
+        bb.setColor(white(12)); bb.setCornerRadius(dp(13)); bb.setStroke(Math.max(1, dp(1) / 2 + 1), white(18));
+        back.setBackground(bb);
+        back.setOnClickListener(v -> onBackPressed());
+        head.addView(back, lp(42, 42));
+        TextView title = mText(pageTitle(), compact ? 25 : 28, Color.WHITE, notoExtra);
+        title.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, -2, 1);
+        tl.rightMargin = dp(14);
+        head.addView(title, tl);
+        LinearLayout.LayoutParams hl = lp(-1, 48);
+        hl.topMargin = dp(8);
+        page.addView(head, hl);
+    }
+
+    /** Glass card; the hero one carries a violet tint. */
     private GradientDrawable webCard(boolean hero) {
         GradientDrawable g = hero
-                ? new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{Color.parseColor("#1A1833"), Color.parseColor("#0F0F16"), Color.parseColor("#0E0E13")})
+                ? new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{Color.argb(78, 128, 104, 240), Color.argb(56, 140, 110, 230), Color.argb(40, 128, 104, 240)})
                 : new GradientDrawable();
-        if (!hero) g.setColor(Color.parseColor("#0E0E13"));
-        g.setCornerRadius(dp(16));
-        g.setStroke(dp(1), Color.argb(20, 255, 255, 255));
+        if (!hero) g.setColor(white(8));
+        g.setCornerRadius(dp(24));
+        g.setStroke(Math.max(1, dp(1) / 2 + 1), white(16));
         return g;
     }
 
     private TextView rmChip(LinearLayout row, String label, boolean first) {
         LinearLayout chip = vertical();
-        chip.setPadding(dp(10), dp(10), dp(10), dp(10));
+        chip.setPadding(dp(12), dp(10), dp(12), dp(10));
         GradientDrawable g = new GradientDrawable();
-        g.setColor(Color.argb(10, 255, 255, 255));
-        g.setStroke(dp(1), Color.argb(20, 255, 255, 255));
-        g.setCornerRadius(dp(12));
+        if (first) { g.setColor(Color.argb(120, 88, 72, 216)); g.setStroke(Math.max(1, dp(1) / 2 + 1), Color.argb(150, 139, 124, 255)); }
+        else { g.setColor(white(9)); g.setStroke(Math.max(1, dp(1) / 2 + 1), white(18)); }
+        g.setCornerRadius(dp(16));
         chip.setBackground(g);
-        TextView v = txt("0", compact ? 15 : 16, "#FFFFFF", false);
-        v.setTypeface(faceBold);
+        TextView v = mText("0", compact ? 15 : 16, Color.WHITE, notoBold);
         v.setGravity(Gravity.RIGHT);
+        v.setTextDirection(View.TEXT_DIRECTION_RTL);
         chip.addView(v, lp(-1, -2));
-        TextView l = txt(label, compact ? 12 : 13, "#9E9EA8", false);
-        l.setTypeface(faceText);
+        TextView l = mText(label, compact ? 11 : 12, white(62), notoRegular);
         l.setGravity(Gravity.RIGHT);
+        l.setTextDirection(View.TEXT_DIRECTION_RTL);
         LinearLayout.LayoutParams llp = lp(-1, -2);
-        llp.topMargin = dp(3);
+        llp.topMargin = dp(5);
         chip.addView(l, llp);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
         if (!first) p.rightMargin = dp(8);
@@ -3034,93 +3075,101 @@ public class SettingsActivity extends Activity {
     }
 
     private LinearLayout rmRow(LinearLayout parent, String label, String sub) {
+        if (parent.getChildCount() > 1) {   // dotted line between the rows (not under the card title)
+            LinearLayout.LayoutParams dl = lp(-1, 2);
+            dl.topMargin = dp(12);
+            parent.addView(dottedLine(), dl);
+        }
         LinearLayout row = horizontal();
         row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout col = vertical();
-        TextView t = txt(label, compact ? 14 : 15, "#FFFFFF", false);
-        t.setTypeface(faceBold);
+        TextView t = mText(label, compact ? 14 : 15, Color.WHITE, notoBold);
         t.setGravity(Gravity.RIGHT);
+        t.setTextDirection(View.TEXT_DIRECTION_RTL);
         col.addView(t, lp(-1, -2));
         if (sub != null) {
-            TextView s = txt(sub, compact ? 11 : 12, "#9E9EA8", false);
-            s.setTypeface(faceText);
+            TextView s = mText(sub, compact ? 10 : 11, white(60), notoRegular);
+            s.setSingleLine(false);
             s.setGravity(Gravity.RIGHT);
+            s.setTextDirection(View.TEXT_DIRECTION_RTL);
             LinearLayout.LayoutParams sp = lp(-1, -2);
-            sp.topMargin = dp(3);
+            sp.topMargin = dp(5);
             col.addView(s, sp);
         }
         row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
         LinearLayout.LayoutParams rp = lp(-1, -2);
-        rp.topMargin = dp(14);
+        rp.topMargin = dp(12);
         parent.addView(row, rp);
         return row;
     }
 
     private GradientDrawable inputBg() {
         GradientDrawable g = new GradientDrawable();
-        g.setColor(Color.argb(15, 255, 255, 255));
-        g.setStroke(dp(1), Color.argb(31, 255, 255, 255));
-        g.setCornerRadius(dp(10));
+        g.setColor(white(11));
+        g.setStroke(Math.max(1, dp(1) / 2 + 1), white(20));
+        g.setCornerRadius(dp(13));
         return g;
     }
 
     private void buildTimelinePage(LinearLayout page) {
         loadFonts();
-        TextView sub = txt("ضع بداية هدفك ونهايته، وانظر كم قطعت من الطريق.", compact ? 13 : 14, "#9E9EA8", false);
-        sub.setTypeface(faceText);
+        loadMenuFonts();
+        int side = dp(compact ? 14 : 17);
+        page.setPadding(side, dp(14), side, dp(28));
+        TextView sub = mText("ضع بداية هدفك ونهايته، وانظر كم قطعت من الطريق.", compact ? 12 : 13, white(62), notoRegular);
+        sub.setSingleLine(false);
         sub.setGravity(Gravity.RIGHT);
+        sub.setTextDirection(View.TEXT_DIRECTION_RTL);
         LinearLayout.LayoutParams sp = lp(-1, -2);
-        sp.topMargin = dp(14);
+        sp.topMargin = dp(12);
         page.addView(sub, sp);
 
         // The line itself
         LinearLayout view = vertical();
-        view.setPadding(dp(18), dp(20), dp(18), dp(22));
+        view.setPadding(dp(16), dp(18), dp(16), dp(18));
         view.setBackground(webCard(true));
         LinearLayout.LayoutParams vp = lp(-1, -2);
-        vp.topMargin = dp(12);
+        vp.topMargin = dp(18);
         page.addView(view, vp);
 
         LinearLayout head = horizontal();
         head.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         LinearLayout names = vertical();
-        rmName = txt("", compact ? 20 : 22, "#FFFFFF", false);
-        rmName.setTypeface(faceBold);
+        rmName = mText("", compact ? 19 : 21, Color.WHITE, notoExtra);
         rmName.setGravity(Gravity.RIGHT);
+        rmName.setTextDirection(View.TEXT_DIRECTION_RTL);
         names.addView(rmName, lp(-1, -2));
-        rmStatus = txt("", compact ? 13 : 14, "#9E9EA8", false);
-        rmStatus.setTypeface(faceText);
+        rmStatus = mText("", compact ? 12 : 13, white(68), notoRegular);
         rmStatus.setGravity(Gravity.RIGHT);
+        rmStatus.setTextDirection(View.TEXT_DIRECTION_RTL);
         LinearLayout.LayoutParams stp = lp(-1, -2);
-        stp.topMargin = dp(4);
+        stp.topMargin = dp(8);
         names.addView(rmStatus, stp);
         head.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
-        rmPercent = txt("0%", compact ? 28 : 30, "#FFFFFF", false);
+        rmPercent = txt("0%", compact ? 26 : 29, "#FFFFFF", false);
         rmPercent.setTypeface(faceDigits);
+        rmPercent.setIncludeFontPadding(false);
         rmPercent.setTextDirection(View.TEXT_DIRECTION_LTR);
-        rmPercent.setShadowLayer(dp(12), 0, 0, Color.argb(140, 110, 99, 240));
         head.addView(rmPercent, new LinearLayout.LayoutParams(-2, -2));
         view.addView(head, lp(-1, -2));
 
         rmTrack = new TimelineTrackView(this);
-        rmTrack.setFont(faceBold);
+        rmTrack.setFont(notoBold, notoRegular);
         LinearLayout.LayoutParams tp = lp(-1, -2);
-        tp.topMargin = dp(10);
+        tp.topMargin = dp(8);
         view.addView(rmTrack, tp);
 
         LinearLayout ends = horizontal();
         ends.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        rmStartLabel = txt("", compact ? 12 : 13, "#CCFFFFFF", false);
-        rmStartLabel.setTypeface(faceBold);
+        rmStartLabel = mText("", compact ? 11 : 12, white(88), notoBold);
+        rmStartLabel.setTextDirection(View.TEXT_DIRECTION_RTL);
         ends.addView(rmStartLabel, new LinearLayout.LayoutParams(0, -2, 1));
-        rmEndLabel = txt("", compact ? 12 : 13, "#CCFFFFFF", false);
-        rmEndLabel.setTypeface(faceBold);
+        rmEndLabel = mText("", compact ? 11 : 12, white(88), notoBold);
+        rmEndLabel.setTextDirection(View.TEXT_DIRECTION_RTL);
         rmEndLabel.setGravity(Gravity.LEFT);
         ends.addView(rmEndLabel, new LinearLayout.LayoutParams(-2, -2));
-        LinearLayout.LayoutParams ep = lp(-1, -2);
-        ep.leftMargin = dp(6); ep.rightMargin = dp(6);
-        view.addView(ends, ep);
+        view.addView(ends, lp(-1, -2));
 
         LinearLayout chips = horizontal();
         chips.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
@@ -3128,19 +3177,26 @@ public class SettingsActivity extends Activity {
         rmRemaining = rmChip(chips, "متبقي", false);
         rmTotal = rmChip(chips, "المدة كلها", false);
         LinearLayout.LayoutParams cp = lp(-1, -2);
-        cp.topMargin = dp(20);
+        cp.topMargin = dp(22);
         view.addView(chips, cp);
 
         // إعداد الخط الزمني
         LinearLayout set = vertical();
-        set.setPadding(dp(18), dp(18), dp(18), dp(20));
+        set.setPadding(dp(16), dp(14), dp(16), dp(16));
         set.setBackground(webCard(false));
         LinearLayout.LayoutParams setp = lp(-1, -2);
         setp.topMargin = dp(14);
         page.addView(set, setp);
-        TextView st = txt("إعداد الخط الزمني", compact ? 17 : 18, "#FFFFFF", false);
-        st.setTypeface(faceBold);
-        st.setGravity(Gravity.RIGHT);
+        LinearLayout st = horizontal();
+        st.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        st.setGravity(Gravity.CENTER_VERTICAL);
+        st.addView(tile(R.drawable.ic_timeline, "#1FA487", 30, 9, 18), lp(30, 30));
+        TextView stt = mText("إعداد الخط الزمني", compact ? 16 : 17, Color.WHITE, notoBold);
+        stt.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        stt.setTextDirection(View.TEXT_DIRECTION_RTL);
+        LinearLayout.LayoutParams sttl = new LinearLayout.LayoutParams(0, -2, 1);
+        sttl.rightMargin = dp(10);
+        st.addView(stt, sttl);
         set.addView(st, lp(-1, -2));
 
         LinearLayout nameRow = rmRow(set, "الاسم", null);
@@ -3148,15 +3204,15 @@ public class SettingsActivity extends Activity {
         name.setSingleLine(true);
         name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(40)});
         name.setHint("مثلًا: العام الدراسي");
-        name.setHintTextColor(Color.argb(100, 255, 255, 255));
+        name.setHintTextColor(white(40));
         name.setTextColor(Color.WHITE);
-        name.setTextSize(compact ? 14 : 15);
-        name.setTypeface(faceText);
-        name.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        name.setTextSize(compact ? 13 : 14);
+        name.setTypeface(notoRegular);
+        name.setGravity(Gravity.CENTER);
         name.setPadding(dp(12), 0, dp(12), 0);
         name.setBackground(inputBg());
         name.setText(prefs.getString("roadmap_name", "العام الدراسي"));
-        nameRow.addView(name, new LinearLayout.LayoutParams(dp(compact ? 170 : 190), dp(42)));
+        nameRow.addView(name, new LinearLayout.LayoutParams(dp(compact ? 160 : 180), dp(38)));
         name.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c2) {}
             @Override public void onTextChanged(CharSequence s, int a, int b, int c2) {}
@@ -3174,23 +3230,24 @@ public class SettingsActivity extends Activity {
         seg.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         seg.setPadding(dp(3), dp(3), dp(3), dp(3));
         GradientDrawable sg = new GradientDrawable();
-        sg.setColor(Color.argb(15, 255, 255, 255));
-        sg.setStroke(dp(1), Color.argb(31, 255, 255, 255));
-        sg.setCornerRadius(dp(10));
+        sg.setColor(white(8));
+        sg.setStroke(Math.max(1, dp(1) / 2 + 1), white(20));
+        sg.setCornerRadius(dp(13));
         seg.setBackground(sg);
         String[][] units = {{"days", "أيام"}, {"months", "شهور"}, {"years", "سنين"}};
         rmUnitButtons.clear();
         for (String[] u : units) {
-            TextView b = txt(u[1], compact ? 13 : 14, "#FFFFFF", false);
-            b.setTypeface(faceText);
+            TextView b = mText(u[1], compact ? 13 : 14, Color.WHITE, notoRegular);
             b.setGravity(Gravity.CENTER);
-            b.setPadding(dp(compact ? 12 : 15), dp(7), dp(compact ? 12 : 15), dp(7));
+            b.setPadding(dp(compact ? 11 : 13), dp(6), dp(compact ? 11 : 13), dp(6));
             b.setTag(u[0]);
             b.setOnClickListener(v -> { prefs.edit().putString("roadmap_unit", (String) v.getTag()).apply(); renderTimeline(); });
             seg.addView(b, new LinearLayout.LayoutParams(-2, -2));
             rmUnitButtons.add(b);
         }
-        unitRow.addView(seg, new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams segl = new LinearLayout.LayoutParams(-2, -2);
+        segl.rightMargin = dp(10);
+        unitRow.addView(seg, segl);
 
         renderTimeline();
         rmHandler.removeCallbacks(rmTick);
@@ -3199,11 +3256,11 @@ public class SettingsActivity extends Activity {
 
     private TextView rmDateRow(LinearLayout parent, String label, boolean isStart) {
         LinearLayout row = rmRow(parent, label, null);
-        TextView v = txt("", compact ? 14 : 15, "#FFFFFF", false);
-        v.setTypeface(faceText);
+        TextView v = mText("", compact ? 13 : 14, Color.WHITE, notoRegular);
         v.setGravity(Gravity.CENTER);
+        v.setTextDirection(View.TEXT_DIRECTION_RTL);
         v.setBackground(inputBg());
-        row.addView(v, new LinearLayout.LayoutParams(dp(compact ? 170 : 190), dp(42)));
+        row.addView(v, new LinearLayout.LayoutParams(dp(compact ? 160 : 180), dp(38)));
         v.setOnClickListener(x -> {
             java.util.Calendar cur = parseDay(isStart ? rmStart() : rmEnd());
             android.app.DatePickerDialog d = new android.app.DatePickerDialog(this, android.R.style.Theme_Material_Dialog,
@@ -3259,9 +3316,10 @@ public class SettingsActivity extends Activity {
 
         for (TextView b : rmUnitButtons) {
             boolean on = unit.equals(b.getTag());
-            if (on) { GradientDrawable g = new GradientDrawable(); g.setColor(c("#5146D8")); g.setCornerRadius(dp(8)); b.setBackground(g); }
+            if (on) { GradientDrawable g = new GradientDrawable(); g.setColor(c("#5B4EE0")); g.setCornerRadius(dp(10)); b.setBackground(g); }
             else b.setBackground(null);
-            b.setTextColor(on ? Color.WHITE : Color.argb(158, 255, 255, 255));
+            b.setTypeface(on ? notoBold : notoRegular);
+            b.setTextColor(on ? Color.WHITE : white(62));
         }
 
         int wDp = Math.round(getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density) - 80;
