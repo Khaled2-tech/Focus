@@ -68,7 +68,13 @@ public class ReminderService extends Service {
             stopSelf();
         } else {
             startForeground(NOTIF_ID, build(true));
-            startSound();
+            if (studying()) {
+                // Already studying at reminder time: no ringing, the card just goes away
+                cancelNotification();
+                stopSelf();
+            } else {
+                startSound();
+            }
         }
         return START_NOT_STICKY;
     }
@@ -124,17 +130,11 @@ public class ReminderService extends Service {
             }
         } catch (Exception ignored) {}
         try {
-            player = new MediaPlayer();
-            if (Build.VERSION.SDK_INT >= 21) {
-                player.setAudioAttributes(new AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ALARM)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
-            } else {
-                player.setAudioStreamType(AudioManager.STREAM_ALARM);
-            }
-            player.setDataSource(this, soundUri(this));
+            // Same opener as the alert sound: app sounds, phone ringtones and files picked from storage
+            player = AlertSound.openPlain(this, soundUri(this));
+            if (player == null) throw new IllegalStateException("can't open the chosen sound");
             player.setLooping(true);
-            player.prepare();
+            player.setOnErrorListener((mp, what, extra) -> { finishRinging(); return true; });
             player.start();
         } catch (Exception e) {
             try { if (player != null) player.release(); } catch (Exception ignored) {}
@@ -155,7 +155,7 @@ public class ReminderService extends Service {
             } catch (Exception ignored) { tone = null; }
             // Fall back to the default alarm sound
             try {
-                player = MediaPlayer.create(this, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM));
+                player = AlertSound.openPlain(this, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM));
                 if (player != null) { player.setLooping(true); player.start(); }
             } catch (Exception ignored) {}
         }
@@ -204,6 +204,13 @@ public class ReminderService extends Service {
         ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         ch.setBypassDnd(true);
         nm.createNotificationChannel(ch);
+    }
+
+    /** A study session (or free focus) is running right now. */
+    private boolean studying() {
+        android.content.SharedPreferences p = ReminderScheduler.prefs(this);
+        if (!p.getBoolean("running", false)) return false;
+        return "free".equals(p.getString("timer_mode", "pomodoro")) || p.getInt("phase", 0) == 0;
     }
 
     @Override public void onDestroy() {

@@ -32,6 +32,8 @@ final class AmbientLoopPlayer {
     private ExoPlayer player;
     private int rawRes;
     private float volume = 0.70f;
+    private int retries;
+    private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
 
     /** true: plays on the alarm channel (alert sound backup), false: ambient sound on the media channel. */
     private final boolean alarm;
@@ -53,6 +55,8 @@ final class AmbientLoopPlayer {
         volume = clamp(vol);
         if (player != null && rawRes == resId) {
             player.setVolume(volume);
+            // After a playback error the player is idle: prepare it again so the sound comes back
+            if (player.getPlaybackState() == Player.STATE_IDLE) player.prepare();
             if (!player.getPlayWhenReady()) player.play();
             return;
         }
@@ -76,6 +80,23 @@ final class AmbientLoopPlayer {
                     .setContentType(alarm ? C.AUDIO_CONTENT_TYPE_SONIFICATION : C.AUDIO_CONTENT_TYPE_MUSIC)
                     .build(), /* handleAudioFocus= */ false);   // sounds must not pause each other
             player.setRepeatMode(loop ? Player.REPEAT_MODE_ONE : Player.REPEAT_MODE_OFF);
+            // Keeps the CPU awake only while this sound plays, so it doesn't cut out with the screen off
+            player.setWakeMode(C.WAKE_MODE_LOCAL);
+            final ExoPlayer self = player;
+            player.addListener(new Player.Listener() {
+                @Override public void onPlayerError(androidx.media3.common.PlaybackException error) {
+                    // A decoder hiccup: try again once after a second instead of going silent
+                    if (retries++ >= 3 || player != self) return;
+                    handler.postDelayed(() -> {
+                        if (player == self) {
+                            try { self.prepare(); self.play(); } catch (Exception ignored) {}
+                        }
+                    }, 1000);
+                }
+                @Override public void onIsPlayingChanged(boolean isPlaying) {
+                    if (isPlaying) retries = 0;
+                }
+            });
             player.setVolume(volume);
             player.setMediaItem(MediaItem.fromUri(
                     Uri.parse("android.resource://" + ctx.getPackageName() + "/" + resId)));
@@ -100,6 +121,8 @@ final class AmbientLoopPlayer {
     }
 
     void stop() {
+        handler.removeCallbacksAndMessages(null);
+        retries = 0;
         if (player != null) {
             try { player.stop(); } catch (Exception ignored) {}
             try { player.release(); } catch (Exception ignored) {}

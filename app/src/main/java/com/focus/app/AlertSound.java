@@ -34,6 +34,16 @@ final class AlertSound {
         return mp;
     }
 
+    /** Ready player on the alarm channel at the phone's own alarm volume (daily reminder), or null. */
+    static MediaPlayer openPlain(Context c, Uri uri) {
+        if (uri == null) return null;
+        Context app = c.getApplicationContext();
+        MediaPlayer mp = open(app, uri, 0);
+        if (mp == null) mp = open(app, uri, 1);
+        if (mp == null) mp = open(app, uri, 2);
+        return mp;
+    }
+
     /**
      * way 0: sounds of the app are read straight from the app package (no file path or permission involved);
      *        other sounds through the system's uri reader.

@@ -386,7 +386,7 @@ public class SettingsActivity extends Activity {
         pageKey = getIntent() != null ? getIntent().getStringExtra(EXTRA_PAGE) : null;
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(bgColor);
-        boolean timelinePage = PAGE_TIMELINE.equals(pageKey);
+        boolean timelinePage = PAGE_TIMELINE.equals(pageKey) || PAGE_TIMER.equals(pageKey);
         if (pageKey == null || timelinePage) {
             // Settings list / timeline: drawn gradient (no image kept in memory), light bar icons
             root.setBackground(timelinePage ? timelineBackdrop(this) : menuBackdrop(this));
@@ -442,7 +442,7 @@ public class SettingsActivity extends Activity {
 
     /** Back arrow on the right, page name in the middle, «حفظ» on the left only on the timer page. */
     private void buildHeader(LinearLayout page, boolean isDark) {
-        if (PAGE_TIMELINE.equals(pageKey)) { glassHeader(page); return; }
+        if (PAGE_TIMELINE.equals(pageKey) || PAGE_TIMER.equals(pageKey)) { glassHeader(page); return; }
         FrameLayout header = new FrameLayout(this);
         header.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
 
@@ -481,155 +481,140 @@ public class SettingsActivity extends Activity {
         page.addView(header, new LinearLayout.LayoutParams(-1, dp(46)));
     }
 
-    /** المؤقت: مدد الجلسات، وضع المؤقت، الانتقال التلقائي، الأجواء، صوت التنبيه (same cards as before). */
-    private void buildTimerPage(LinearLayout page) {
-        // 1. مدة الجلسات
-        LinearLayout durations = card(page);
-        sectionTitle(durations, "مدة الجلسات", R.drawable.ic_clock);
-        LinearLayout r1 = horizontal();
-        r1.addView(fieldColumn("مدة المذاكرة", "study_minutes", 25, R.drawable.ic_book_open, "دقائق"), new LinearLayout.LayoutParams(0, -2, 1));
-        r1.addView(fieldColumn("مدة الاستراحة القصيرة", "short_minutes", 5, R.drawable.ic_coffee, "دقائق"), new LinearLayout.LayoutParams(0, -2, 1));
-        durations.addView(r1);
-        LinearLayout r2 = horizontal();
-        LinearLayout.LayoutParams r2Lp = lp(-1, -2);
-        r2Lp.topMargin = dp(8);
-        r2.addView(fieldColumn("عدد جلسات المذاكرة\nقبل الاستراحة الطويلة", "long_after", 4, R.drawable.ic_sessions_cycle, "جلسات"), new LinearLayout.LayoutParams(0, -2, 1));
-        r2.addView(fieldColumn("مدة الاستراحة الطويلة", "long_minutes", 15, R.drawable.ic_bed, "دقائق"), new LinearLayout.LayoutParams(0, -2, 1));
-        durations.addView(r2, r2Lp);
+    /** المؤقت: same glass look as the timeline page (drawn gradient + see-through cards, no images, no blur). */
+    private TextView alertVolumeText;
 
-        // 1.5 وضع المؤقت
-        LinearLayout timerModeCard = card(page);
-        sectionTitle(timerModeCard, "وضع المؤقت", R.drawable.ic_timer_settings);
+    private GradientDrawable glassTileBg(boolean on) {
+        GradientDrawable g = new GradientDrawable();
+        int st = Math.max(1, dp(1) / 2 + 1);
+        if (on) { g.setColor(Color.argb(120, 88, 72, 216)); g.setStroke(st, Color.argb(160, 139, 124, 255)); }
+        else { g.setColor(white(8)); g.setStroke(st, white(17)); }
+        g.setCornerRadius(dp(16));
+        return g;
+    }
+
+    private LinearLayout timerCard(LinearLayout page) {
+        LinearLayout box = vertical();
+        box.setPadding(dp(16), dp(16), dp(16), dp(16));
+        box.setBackground(webCard(false));
+        LinearLayout.LayoutParams p = lp(-1, -2);
+        p.topMargin = dp(14);
+        page.addView(box, p);
+        return box;
+    }
+
+    /** Card title: colored icon square on the right, name next to it. Returns the row (extra views go on its left). */
+    private LinearLayout timerTitle(LinearLayout card, String title, int icon, String color) {
+        LinearLayout st = horizontal();
+        st.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        st.setGravity(Gravity.CENTER_VERTICAL);
+        st.addView(tile(icon, color, 30, 9, 18), lp(30, 30));
+        TextView t = mText(title, compact ? 16 : 17, Color.WHITE, notoBold);
+        t.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        t.setTextDirection(View.TEXT_DIRECTION_RTL);
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, -2, 1);
+        tl.rightMargin = dp(10);
+        st.addView(t, tl);
+        card.addView(st, lp(-1, 40));
+        return st;
+    }
+
+    private void buildTimerPage(LinearLayout page) {
+        loadFonts();
+        loadMenuFonts();
+        int side = dp(compact ? 14 : 17);
+        page.setPadding(side, dp(14), side, dp(28));
+        TextView sub = mText("المدد، التنبيه، الأجواء", compact ? 12 : 13, white(62), notoRegular);
+        sub.setGravity(Gravity.RIGHT);
+        sub.setTextDirection(View.TEXT_DIRECTION_RTL);
+        LinearLayout.LayoutParams sp = lp(-1, -2);
+        sp.topMargin = dp(12);
+        page.addView(sub, sp);
+
+        // 1. مدة الجلسات
+        LinearLayout durations = timerCard(page);
+        timerTitle(durations, "مدة الجلسات", R.drawable.ic_clock, "#5B4FE0");
+        LinearLayout r1 = horizontal();
+        r1.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        LinearLayout.LayoutParams a1 = new LinearLayout.LayoutParams(0, -2, 1);
+        LinearLayout.LayoutParams b1 = new LinearLayout.LayoutParams(0, -2, 1);
+        b1.rightMargin = dp(10);
+        r1.addView(fieldColumn("مدة المذاكرة", "study_minutes", 25, R.drawable.ic_book_open, "دقائق"), a1);
+        r1.addView(fieldColumn("مدة الاستراحة القصيرة", "short_minutes", 5, R.drawable.ic_coffee, "دقائق"), b1);
+        LinearLayout.LayoutParams r1p = lp(-1, -2);
+        r1p.topMargin = dp(12);
+        durations.addView(r1, r1p);
+        LinearLayout r2 = horizontal();
+        r2.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        LinearLayout.LayoutParams a2 = new LinearLayout.LayoutParams(0, -2, 1);
+        LinearLayout.LayoutParams b2 = new LinearLayout.LayoutParams(0, -2, 1);
+        b2.rightMargin = dp(10);
+        r2.addView(fieldColumn("عدد جلسات المذاكرة\nقبل الاستراحة الطويلة", "long_after", 4, R.drawable.ic_sessions_cycle, "جلسات"), a2);
+        r2.addView(fieldColumn("مدة الاستراحة الطويلة", "long_minutes", 15, R.drawable.ic_bed, "دقائق"), b2);
+        LinearLayout.LayoutParams r2p = lp(-1, -2);
+        r2p.topMargin = dp(10);
+        durations.addView(r2, r2p);
+
+        // 2. وضع المؤقت
+        LinearLayout timerModeCard = timerCard(page);
+        timerTitle(timerModeCard, "وضع المؤقت", R.drawable.ic_timer_settings, "#2E8FD6");
         LinearLayout modeOptionsContainer = vertical();
         LinearLayout.LayoutParams mop = lp(-1, -2);
-        mop.topMargin = dp(4);
+        mop.topMargin = dp(12);
         timerModeCard.addView(modeOptionsContainer, mop);
         renderModeOptions(modeOptionsContainer);
 
-        // 2. الانتقال التلقائي
-        LinearLayout auto = card(page);
-        sectionTitle(auto, "الانتقال التلقائي", R.drawable.ic_zap);
-        addSwitch(auto, "من المذاكرة إلى الاستراحة القصيرة", "auto_short");
-        addSwitch(auto, "من الاستراحة القصيرة إلى المذاكرة", "auto_study");
-        addSwitch(auto, "من الاستراحة الطويلة إلى المذاكرة", "auto_long");
+        // 3. الانتقال التلقائي
+        LinearLayout auto = timerCard(page);
+        timerTitle(auto, "الانتقال التلقائي", R.drawable.ic_zap, "#E0A030");
+        addSwitch(auto, "من المذاكرة إلى الاستراحة القصيرة", "auto_short", true);
+        addSwitch(auto, "من الاستراحة القصيرة إلى المذاكرة", "auto_study", false);
+        addSwitch(auto, "من الاستراحة الطويلة إلى المذاكرة", "auto_long", false);
 
-        // 2.5 بطاقة أجواء (قبل بطاقة صوت التنبيه)
-        LinearLayout ambientCard = card(page);
+        // 4. صوت التنبيه
+        LinearLayout alertCard = timerCard(page);
+        timerTitle(alertCard, "صوت التنبيه", R.drawable.ic_bell_ring, "#E0703A");
 
-        LinearLayout ambHeader = horizontal();
-        ambHeader.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        ambHeader.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout volRow = horizontal();
+        volRow.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        volRow.setGravity(Gravity.CENTER_VERTICAL);
+        int currentVol = prefs.getInt("alert_volume_percent", 80);
+        alertVolumeText = txt(currentVol + "%", compact ? 13 : 14, "#FFFFFF", false);
+        alertVolumeText.setTypeface(faceDigits);
+        alertVolumeText.setMinWidth(dp(40));
+        volRow.addView(alertVolumeText, lp(-2, -2));
+        SeekBar volumeBar = new SeekBar(this);
+        volumeBar.setMax(100);
+        volumeBar.setProgress(currentVol);
+        styleThinBar(volumeBar, c("#8B7CFF"), white(18), 16, true, 30);
+        volRow.addView(volumeBar, new LinearLayout.LayoutParams(0, dp(30), 1));
+        ImageView spk = new ImageView(this);
+        spk.setImageResource(R.drawable.ic_volume_on);
+        spk.setColorFilter(white(80), android.graphics.PorterDuff.Mode.SRC_IN);
+        LinearLayout.LayoutParams spp = lp(20, 20);
+        spp.leftMargin = dp(6);
+        volRow.addView(spk, spp);
+        LinearLayout.LayoutParams vrp = lp(-1, -2);
+        vrp.topMargin = dp(10);
+        alertCard.addView(volRow, vrp);
+        alertVolumeBarRef = volumeBar;
 
-        // Play / pause + reset: purple circles on the left, exactly like the website
-        ambientControls = horizontal();
-        ambientControls.setGravity(Gravity.CENTER_VERTICAL);
-        ambientPlayButton = new FrameLayout(this);
-        ambientPlayButton.setContentDescription("تشغيل الأصوات المحيطة");
-        ambientPlayButton.setFocusable(true);
-        ambientPlayButton.setClickable(true);
-        ambientPlayButton.setBackground(rounded(c("#7432FF"), 50, 0));
-        ambientPlayIcon = new ImageView(this);
-        ambientPlayIcon.setImageResource(R.drawable.ic_play);
-        ambientPlayIcon.setColorFilter(Color.WHITE);
-        ambientPlayIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        ambientPlayButton.addView(ambientPlayIcon, new FrameLayout.LayoutParams(dp(12), dp(12), Gravity.CENTER));
-        ambientControls.addView(ambientPlayButton, lp(24, 24));
-
-        FrameLayout resetButton = new FrameLayout(this);
-        resetButton.setContentDescription("إلغاء اختيار كل الأصوات");
-        resetButton.setFocusable(true);
-        resetButton.setClickable(true);
-        resetButton.setBackground(rounded(c("#7432FF"), 50, 0));
-        ImageView resetIcon = new ImageView(this);
-        resetIcon.setImageResource(R.drawable.ic_reset);
-        resetIcon.setColorFilter(Color.WHITE);
-        resetIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        resetButton.addView(resetIcon, new FrameLayout.LayoutParams(dp(15), dp(15), Gravity.CENTER));
-        LinearLayout.LayoutParams rbp = lp(24, 24);
-        rbp.leftMargin = dp(6);
-        ambientControls.addView(resetButton, rbp);
-        resetButton.setOnClickListener(v -> resetAmbient());
-        ambHeader.addView(ambientControls, lp(-2, 24));
-
-        View ambSpacer = new View(this);
-        ambHeader.addView(ambSpacer, new LinearLayout.LayoutParams(0, 0, 1));
-
-        TextView ambTitle = txt("أجواء", compact ? 16 : 18, "#FFFFFF", true);
-        ambTitle.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-        ambHeader.addView(ambTitle);
-
-        ImageView ambIcon = new ImageView(this);
-        ambIcon.setImageResource(R.drawable.ic_music);
-        LinearLayout.LayoutParams aip = lp(24, 24);
-        aip.leftMargin = dp(8);
-        ambHeader.addView(ambIcon, aip);
-
-        ambientCard.addView(ambHeader, lp(-1, 38));
-        ambientPlayButton.setOnClickListener(v -> toggleAmbientPlayback());
-        updateAmbientPlayButton();
-
-        ambientGrid = vertical();
-        LinearLayout.LayoutParams agp = lp(-1, -2);
-        agp.topMargin = dp(8);
-        ambientCard.addView(ambientGrid, agp);
-
-        moreAmbient = txt("عرض المزيد", 16, "#FFFFFF", true);
-        moreAmbient.setGravity(Gravity.CENTER);
-        moreAmbient.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_chevron_down, 0, 0, 0);
-        moreAmbient.setCompoundDrawablePadding(dp(8));
-        moreAmbient.setBackground(rounded(c("#6252D0"), 26, 0));
-        LinearLayout.LayoutParams amp = lp(-1, 46);
-        amp.topMargin = dp(10);
-        ambientCard.addView(moreAmbient, amp);
-
-        moreAmbient.setOnClickListener(v -> {
-            ambientExpanded = !ambientExpanded;
-            renderAmbientGrid();
-            moreAmbient.setText(ambientExpanded ? "عرض أقل" : "عرض المزيد");
-        });
-
-        ambientPlayButton.setOnClickListener(v -> toggleAmbientPlayback());
-        updateAmbientPlayButton();
-        renderAmbientGrid();
-
-        // 3. صوت التنبيه ومستوى التنبيه (مماثل لـ Flocus تماماً وقبل السمة)
-        LinearLayout alertCard = card(page);
-        sectionTitle(alertCard, "صوت التنبيه", R.drawable.ic_bell_ring);
-
-
-        String currentSoundKey = prefs.getString("alert_sound_key", "sparkle");
-        String currentSoundName = nameForSoundKey(currentSoundKey);
-        int currentSoundIcon = iconResForSoundKey(currentSoundKey);
-
-        // صفان بنفس الشكل: أصوات التطبيق / أصوات الهاتف، والمحدد عليه علامة «محدد»
-        alertAppChoice = buildAlertChoice(alertCard, "من أصوات التطبيق", R.drawable.ic_music, 10);
-        alertDeviceChoice = buildAlertChoice(alertCard, "من أصوات الهاتف", R.drawable.ic_bell, 8);
+        // صفان: أصوات التطبيق / أصوات الهاتف
+        alertAppChoice = buildAlertChoice(alertCard, "من أصوات التطبيق", 0, 10);
         TextView changeBtn = alertAppChoice.change;
-        // شبكة الأصوات المنسدلة (Expandable Grid)
+        // شبكة أصوات التطبيق (تفتح تحت صف أصوات التطبيق)
         LinearLayout soundGrid = vertical();
         soundGrid.setVisibility(View.GONE);
         LinearLayout.LayoutParams sgp = lp(-1, -2);
-        sgp.topMargin = dp(12);
+        sgp.topMargin = dp(10);
         alertCard.addView(soundGrid, sgp);
+        alertDeviceChoice = buildAlertChoice(alertCard, "من أصوات الهاتف", 0, 10);
 
         List<LinearLayout> soundTiles = new ArrayList<>();
         Runnable refreshSoundTiles = () -> {
             String activeKey = prefs.getString("alert_sound_key", "sparkle");
             for (int idx = 0; idx < soundTiles.size(); idx++) {
-                LinearLayout tile = soundTiles.get(idx);
-                AlertSoundItem item = SOUND_ITEMS[idx];
-                boolean isSel = item.key.equals(activeKey);
-                GradientDrawable gd = new GradientDrawable();
-                if (isSel) {
-                    gd.setColor(Color.argb(135, 81, 70, 216));
-                    gd.setCornerRadius(dp(14));
-                    gd.setStroke(dp(2), Color.WHITE);
-                } else {
-                    gd.setColor(Color.argb(85, 20, 20, 38));
-                    gd.setCornerRadius(dp(14));
-                    gd.setStroke(dp(1), Color.argb(45, 255, 255, 255));
-                }
-                tile.setBackground(gd);
+                soundTiles.get(idx).setBackground(glassTileBg(SOUND_ITEMS[idx].key.equals(activeKey)));
             }
         };
 
@@ -643,27 +628,22 @@ public class SettingsActivity extends Activity {
                 soundGrid.addView(currentRow, crp);
             }
             AlertSoundItem item = SOUND_ITEMS[i];
-            LinearLayout tile = vertical();
-            tile.setGravity(Gravity.CENTER);
-            tile.setPadding(dp(6), dp(10), dp(6), dp(10));
-
+            LinearLayout tileV = vertical();
+            tileV.setGravity(Gravity.CENTER);
+            tileV.setPadding(dp(6), dp(10), dp(6), dp(10));
             ImageView itemIcon = new ImageView(this);
             itemIcon.setImageResource(item.iconRes);
-            LinearLayout.LayoutParams iip = lp(32, 32);
+            LinearLayout.LayoutParams iip = lp(30, 30);
             iip.bottomMargin = dp(6);
-            tile.addView(itemIcon, iip);
-
-            TextView itemName = txt(item.name, 12, "#FFFFFF", true);
+            tileV.addView(itemIcon, iip);
+            TextView itemName = mText(item.name, 12, Color.WHITE, notoBold);
             itemName.setGravity(Gravity.CENTER);
-            itemName.setSingleLine(true);
-            tile.addView(itemName);
-
-            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, dp(82), 1);
+            tileV.addView(itemName, lp(-1, -2));
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, dp(80), 1);
             tlp.setMargins(dp(3), 0, dp(3), 0);
-            currentRow.addView(tile, tlp);
-            soundTiles.add(tile);
-
-            tile.setOnClickListener(v -> {
+            currentRow.addView(tileV, tlp);
+            soundTiles.add(tileV);
+            tileV.setOnClickListener(v -> {
                 prefs.edit().putString("alert_sound_key", item.key)
                         .putString("alert_app_sound_key", item.key)
                         .putString("alert_sound_name", item.name).apply();
@@ -713,37 +693,11 @@ public class SettingsActivity extends Activity {
             prefs.edit().putString("alert_sound_key", "device").putString("alert_sound_name", n).apply();
             refreshAlertUi();
         });
-
-        // سلايدر مستوى التنبيه
-        LinearLayout volumeSection = vertical();
-        LinearLayout.LayoutParams vsp = lp(-1, -2);
-        vsp.topMargin = dp(16);
-        alertCard.addView(volumeSection, vsp);
-
-        LinearLayout volHeader = horizontal();
-        volHeader.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        volHeader.setGravity(Gravity.CENTER_VERTICAL);
-        TextView volTitle = txt("مستوى التنبيه", 14, "#FFFFFF", true);
-        volHeader.addView(volTitle);
-        int currentVol = prefs.getInt("alert_volume_percent", 80);
-        volumeSection.addView(volHeader, lp(-1, -2));
-
-        SeekBar volumeBar = new SeekBar(this);
-        volumeBar.setMax(100);
-        volumeBar.setProgress(currentVol);
-        if (Build.VERSION.SDK_INT >= 21) {
-            volumeBar.setProgressTintList(ColorStateList.valueOf(c("#7432FF")));
-            volumeBar.setProgressBackgroundTintList(ColorStateList.valueOf(Color.argb(90, 110, 110, 150)));
-            volumeBar.setThumbTintList(ColorStateList.valueOf(Color.WHITE));
-        }
-        LinearLayout.LayoutParams vbp = lp(-1, -2);
-        vbp.topMargin = dp(8);
-        volumeSection.addView(volumeBar, vbp);
-        alertVolumeBarRef = volumeBar;
         refreshAlertUi();
 
         volumeBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                if (alertVolumeText != null) alertVolumeText.setText(progress + "%");
                 if (fromUser) {
                     prefs.edit().putInt("alert_volume_percent", progress)
                             .putFloat("alert_volume", progress / 100f).apply();
@@ -758,10 +712,108 @@ public class SettingsActivity extends Activity {
             }
         });
 
+        // 5. أجواء
+        LinearLayout ambientCard = timerCard(page);
+        LinearLayout ambHeader = timerTitle(ambientCard, "أجواء", R.drawable.ic_music, "#1FA487");
+
+        // Play / pause + reset on the left of the title
+        ambientControls = horizontal();
+        ambientControls.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        ambientControls.setGravity(Gravity.CENTER_VERTICAL);
+        ambientPlayButton = new FrameLayout(this);
+        ambientPlayButton.setContentDescription("تشغيل الأصوات المحيطة");
+        ambientPlayButton.setFocusable(true);
+        ambientPlayButton.setClickable(true);
+        ambientPlayButton.setBackground(rounded(c("#5B4EE0"), 50, 0));
+        ambientPlayIcon = new ImageView(this);
+        ambientPlayIcon.setImageResource(R.drawable.ic_play);
+        ambientPlayIcon.setColorFilter(Color.WHITE);
+        ambientPlayIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        ambientPlayButton.addView(ambientPlayIcon, new FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER));
+        ambientControls.addView(ambientPlayButton, lp(38, 38));
+
+        FrameLayout resetButton = new FrameLayout(this);
+        resetButton.setContentDescription("إلغاء اختيار كل الأصوات");
+        resetButton.setFocusable(true);
+        resetButton.setClickable(true);
+        GradientDrawable rb = new GradientDrawable();
+        rb.setShape(GradientDrawable.OVAL);
+        rb.setColor(white(10));
+        rb.setStroke(Math.max(1, dp(1) / 2 + 1), white(22));
+        resetButton.setBackground(rb);
+        ImageView resetIcon = new ImageView(this);
+        resetIcon.setImageResource(R.drawable.ic_reset);
+        resetIcon.setColorFilter(Color.WHITE);
+        resetIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        resetButton.addView(resetIcon, new FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER));
+        LinearLayout.LayoutParams rbp = lp(38, 38);
+        rbp.leftMargin = dp(8);
+        ambientControls.addView(resetButton, rbp);
+        resetButton.setOnClickListener(v -> resetAmbient());
+        ambHeader.addView(ambientControls, lp(-2, 38));
+
+        ambientGrid = vertical();
+        LinearLayout.LayoutParams agp = lp(-1, -2);
+        agp.topMargin = dp(12);
+        ambientCard.addView(ambientGrid, agp);
+
+        moreAmbient = mText("عرض المزيد", compact ? 14 : 15, Color.WHITE, notoBold);
+        moreAmbient.setGravity(Gravity.CENTER);
+        GradientDrawable mb = new GradientDrawable();
+        mb.setColor(white(9));
+        mb.setStroke(Math.max(1, dp(1) / 2 + 1), white(20));
+        mb.setCornerRadius(dp(16));
+        moreAmbient.setBackground(mb);
+        LinearLayout.LayoutParams amp = lp(-1, 48);
+        amp.topMargin = dp(12);
+        ambientCard.addView(moreAmbient, amp);
+        moreAmbient.setOnClickListener(v -> {
+            ambientExpanded = !ambientExpanded;
+            renderAmbientGrid();
+            moreAmbient.setText(ambientExpanded ? "عرض أقل" : "عرض المزيد");
+        });
+
+        ambientPlayButton.setOnClickListener(v -> toggleAmbientPlayback());
+        updateAmbientPlayButton();
+        renderAmbientGrid();
+
         study.clearFocus();
         shortBreak.clearFocus();
         longBreak.clearFocus();
         cycle.clearFocus();
+    }
+
+    /** Thin rounded bar (4dp) with a small white knob; drawn shapes only. */
+    private void styleThinBar(SeekBar bar, int on, int off, int knobDp, boolean showKnob, int heightDp) {
+        bar.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(off);
+        bg.setCornerRadius(dp(3));
+        GradientDrawable fg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{c("#6A5CFF"), on});
+        fg.setCornerRadius(dp(3));
+        android.graphics.drawable.ClipDrawable clip = new android.graphics.drawable.ClipDrawable(fg, Gravity.LEFT, android.graphics.drawable.ClipDrawable.HORIZONTAL);
+        android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{bg, clip});
+        ld.setId(0, android.R.id.background);
+        ld.setId(1, android.R.id.progress);
+        bar.setProgressDrawable(ld);
+        GradientDrawable knob = new GradientDrawable();
+        knob.setShape(GradientDrawable.OVAL);
+        knob.setColor(showKnob ? Color.WHITE : Color.TRANSPARENT);
+        if (showKnob) knob.setStroke(dp(3), Color.argb(150, 91, 78, 224));
+        int k = showKnob ? dp(knobDp) : dp(2);
+        knob.setSize(k, k);
+        bar.setThumb(knob);
+        bar.setThumbOffset(k / 2);
+        bar.setPadding(k / 2 + dp(2), 0, k / 2 + dp(2), 0);
+        bar.setSplitTrack(false);
+        if (Build.VERSION.SDK_INT >= 21) {
+            bar.setProgressTintList(null);
+            bar.setProgressBackgroundTintList(null);
+            bar.setThumbTintList(null);
+        }
+        int inset = Math.max(0, (dp(heightDp) - dp(4)) / 2);   // 4dp bar in the middle of the touch area
+        ld.setLayerInset(0, 0, inset, 0, inset);
+        ld.setLayerInset(1, 0, inset, 0, inset);
     }
 
     /** 4. السمة: built after the first frame so opening settings stays light. */
@@ -1366,6 +1418,14 @@ public class SettingsActivity extends Activity {
     private void renderModeOptions(LinearLayout container) {
         container.removeAllViews();
         String currentMode = prefs != null ? prefs.getString("timer_mode", "pomodoro") : "pomodoro";
+        LinearLayout seg = horizontal();
+        seg.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        seg.setPadding(dp(4), dp(4), dp(4), dp(4));
+        GradientDrawable sg = new GradientDrawable();
+        sg.setColor(white(8));
+        sg.setStroke(Math.max(1, dp(1) / 2 + 1), white(20));
+        sg.setCornerRadius(dp(16));
+        seg.setBackground(sg);
 
         LinearLayout pomodoroOpt = buildModeOption("بومودورو", R.drawable.ic_pomodoro, "pomodoro", currentMode.equals("pomodoro"), () -> {
             if (prefs != null && "free".equals(prefs.getString("timer_mode", "pomodoro"))) {
@@ -1375,71 +1435,37 @@ public class SettingsActivity extends Activity {
             if (prefs != null) prefs.edit().putString("timer_mode", "pomodoro").apply();
             renderModeOptions(container);
         });
-        LinearLayout.LayoutParams p1 = lp(-1, -2);
-        p1.bottomMargin = dp(8);
-        container.addView(pomodoroOpt, p1);
+        seg.addView(pomodoroOpt, new LinearLayout.LayoutParams(0, dp(compact ? 44 : 48), 1));
 
         LinearLayout freeOpt = buildModeOption("التركيز الحر", R.drawable.ic_countup, "free", currentMode.equals("free"), () -> {
             if (prefs != null) prefs.edit().putString("timer_mode", "free").apply();
             renderModeOptions(container);
         });
-        container.addView(freeOpt, lp(-1, -2));
+        seg.addView(freeOpt, new LinearLayout.LayoutParams(0, dp(compact ? 44 : 48), 1));
+        container.addView(seg, lp(-1, -2));
     }
 
+    /** One half of the mode switch: filled violet when chosen. */
     private LinearLayout buildModeOption(String title, int iconRes, String modeKey, boolean selected, Runnable onSelect) {
-        LinearLayout row = horizontal();
-        row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(14), dp(12), dp(14), dp(12));
-
-        GradientDrawable bg = new GradientDrawable();
-        bg.setShape(GradientDrawable.RECTANGLE);
-        bg.setCornerRadius(dp(16));
+        LinearLayout b = horizontal();
+        b.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        b.setGravity(Gravity.CENTER);
         if (selected) {
-            bg.setColor(Color.argb(85, 81, 70, 216));
-            bg.setStroke(dp(2), Color.parseColor("#8E75E8"));
-        } else {
-            bg.setColor(Color.argb(30, 255, 255, 255));
-            bg.setStroke(dp(1), Color.argb(40, 255, 255, 255));
+            GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{c("#6A5CFF"), c("#5B4EE0")});
+            g.setCornerRadius(dp(13));
+            b.setBackground(g);
         }
-        row.setBackground(bg);
-
-        TextView label = txt(title, compact ? 15 : 16, selected ? "#FFFFFF" : "#D0C9EC", true);
-        row.addView(label);
-
         ImageView icon = new ImageView(this);
         icon.setImageResource(iconRes);
-        icon.setColorFilter(selected ? Color.WHITE : Color.parseColor("#A88BFF"));
-        LinearLayout.LayoutParams ip = lp(22, 22);
-        ip.rightMargin = dp(8);
-        row.addView(icon, ip);
-
-        View spacer = new View(this);
-        row.addView(spacer, new LinearLayout.LayoutParams(0, 0, 1f));
-
-        FrameLayout checkBadge = new FrameLayout(this);
-        GradientDrawable cbg = new GradientDrawable();
-        cbg.setShape(GradientDrawable.OVAL);
-        if (selected) {
-            cbg.setColor(Color.parseColor("#8E75E8"));
-            cbg.setStroke(dp(1), Color.WHITE);
-        } else {
-            cbg.setColor(Color.argb(40, 255, 255, 255));
-            cbg.setStroke(dp(1), Color.argb(70, 255, 255, 255));
-        }
-        checkBadge.setBackground(cbg);
-
-        if (selected) {
-            ImageView check = new ImageView(this);
-            check.setImageResource(R.drawable.ic_check_white);
-            FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(dp(12), dp(12));
-            clp.gravity = Gravity.CENTER;
-            checkBadge.addView(check, clp);
-        }
-        row.addView(checkBadge, lp(22, 22));
-
-        row.setOnClickListener(v -> onSelect.run());
-        return row;
+        icon.setColorFilter(selected ? Color.WHITE : white(65), android.graphics.PorterDuff.Mode.SRC_IN);
+        LinearLayout.LayoutParams ip = lp(18, 18);
+        ip.leftMargin = dp(8);
+        b.addView(icon, ip);
+        TextView label = mText(title, compact ? 14 : 15, selected ? Color.WHITE : white(70), selected ? notoBold : notoRegular);
+        b.addView(label, lp(-2, -2));
+        b.setClickable(true);
+        b.setOnClickListener(v -> { if (!selected) onSelect.run(); });
+        return b;
     }
 
     private void sectionTitle(LinearLayout parent, String title, int icon) {
@@ -1460,37 +1486,43 @@ public class SettingsActivity extends Activity {
         parent.addView(row, rp);
     }
 
+    /** Glass tile: small icon + name on top, big number with its unit under it (number in the middle of its space). */
     private LinearLayout fieldColumn(String title, String key, int def, int icon, String unitLabel) {
         LinearLayout col = vertical();
-        col.setPadding(dp(4), dp(4), dp(4), dp(4));
+        col.setPadding(dp(12), dp(12), dp(12), dp(10));
+        col.setBackground(glassTileBg(false));
         LinearLayout titleRow = horizontal();
-        titleRow.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        titleRow.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-        TextView t = txt(title, compact ? 12 : 13, "#C4B8FF", false);
-        t.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-        t.setSingleLine(false);
-        t.setMaxLines(2);
-        titleRow.addView(t, new LinearLayout.LayoutParams(-2, -2));
+        titleRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
         if (icon != 0) {
             ImageView ic = new ImageView(this);
             ic.setImageResource(icon);
             ic.setColorFilter(c("#A88BFF"));
-            LinearLayout.LayoutParams icLp = lp(18, 18);
+            LinearLayout.LayoutParams icLp = lp(16, 16);
             icLp.leftMargin = dp(6);
             titleRow.addView(ic, icLp);
         }
-        col.addView(titleRow, lp(-1, 36));
+        TextView t = mText(title, compact ? 11 : 12, white(72), notoRegular);
+        t.setSingleLine(false);
+        t.setMaxLines(2);
+        t.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        t.setTextDirection(View.TEXT_DIRECTION_RTL);
+        titleRow.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+        col.addView(titleRow, lp(-1, 34));
 
         int initial = prefs.getInt(key, def);
         EditText e = new EditText(this);
         e.setText(String.valueOf(initial));
-        e.setTextSize(compact ? 18 : 20);
-        e.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        e.setTextSize(compact ? 24 : 27);
+        e.setTypeface(faceDigits != null ? faceDigits : Typeface.DEFAULT_BOLD);
         e.setTextColor(Color.WHITE);
         e.setGravity(Gravity.CENTER);
         e.setBackground(null);
         e.setPadding(0, 0, 0, 0);
         e.setIncludeFontPadding(false);
+        e.setSingleLine(true);
+        e.setMinWidth(dp(34));
+        e.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(3)});
         e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         e.setSelectAllOnFocus(true);
 
@@ -1499,74 +1531,47 @@ public class SettingsActivity extends Activity {
         else if (key.equals("long_minutes")) longBreak = e;
         else cycle = e;
 
-        int pillH = dp(compact ? 44 : 48);
-        float pillR = pillH / 2.0f;
-        int borderColor = Color.parseColor("#7A7DA6");
-        int leftColor = Color.parseColor("#5A5C8E");
-        int rightColor = Color.parseColor("#3F4773");
-
-        LinearLayout split = horizontal();
-        split.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        split.setGravity(Gravity.CENTER_VERTICAL);
-
-        GradientDrawable outerBg = new GradientDrawable();
-        outerBg.setCornerRadius(pillR);
-        outerBg.setColor(Color.TRANSPARENT);
-        outerBg.setStroke(dp(1), borderColor);
-        split.setBackground(outerBg);
-        split.setPadding(dp(1), dp(1), dp(1), dp(1));
-
-        float innerR = Math.max(0, pillR - dp(1));
-
-        // 1. Left half (label: دقائق / جلسات)
-        FrameLayout leftWrap = new FrameLayout(this);
-        leftWrap.setBackground(roundedPart(leftColor, innerR, true));
-        TextView unitView = txt(unitLabel != null ? unitLabel : "دقائق", compact ? 13 : 14, "#FFFFFF", false);
-        unitView.setGravity(Gravity.CENTER);
-        FrameLayout.LayoutParams utLp = new FrameLayout.LayoutParams(-1, -1);
-        utLp.gravity = Gravity.CENTER;
-        leftWrap.addView(unitView, utLp);
-        split.addView(leftWrap, new LinearLayout.LayoutParams(0, -1, 1f));
-
-        // 2. Vertical Divider line
-        View divider = new View(this);
-        divider.setBackgroundColor(borderColor);
-        split.addView(divider, new LinearLayout.LayoutParams(dp(1), -1));
-
-        // 3. Right half (input number)
-        FrameLayout rightWrap = new FrameLayout(this);
-        rightWrap.setBackground(roundedPart(rightColor, innerR, false));
-        FrameLayout.LayoutParams eLp = new FrameLayout.LayoutParams(-1, -1);
-        eLp.gravity = Gravity.CENTER;
-        rightWrap.addView(e, eLp);
-        split.addView(rightWrap, new LinearLayout.LayoutParams(0, -1, 1f));
-
-        col.addView(split, lp(-1, compact ? 44 : 48));
-
-        e.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
-            @Override public void afterTextChanged(Editable s) {
-                // Saved only with «حفظ» (leaving without saving asks first)
-            }
+        LinearLayout valueRow = horizontal();
+        valueRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        valueRow.setGravity(Gravity.CENTER_VERTICAL | Gravity.RIGHT);
+        valueRow.addView(e, new LinearLayout.LayoutParams(-2, dp(compact ? 36 : 40)));
+        TextView unitView = mText(unitLabel != null ? unitLabel : "دقائق", compact ? 11 : 12, white(62), notoRegular);
+        LinearLayout.LayoutParams up = lp(-2, -2);
+        up.rightMargin = dp(8);
+        valueRow.addView(unitView, up);
+        LinearLayout.LayoutParams vp = lp(-1, -2);
+        vp.topMargin = dp(8);
+        col.addView(valueRow, vp);
+        col.setOnClickListener(v -> {
+            e.requestFocus();
+            android.view.inputmethod.InputMethodManager im = (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (im != null) im.showSoftInput(e, 0);
         });
         return col;
     }
 
-    private void addSwitch(LinearLayout parent, String label, String key) {
+    private void addSwitch(LinearLayout parent, String label, String key, boolean first) {
+        if (!first) {
+            LinearLayout.LayoutParams dl = lp(-1, 2);
+            dl.topMargin = dp(2);
+            dl.bottomMargin = dp(2);
+            parent.addView(dottedLine(), dl);
+        }
         LinearLayout row = horizontal();
         row.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         row.setGravity(Gravity.CENTER_VERTICAL);
-
         Switch sw = focusSwitch(prefs.getBoolean(key, true));
         row.addView(sw);
         View spacer = new View(this);
         row.addView(spacer, new LinearLayout.LayoutParams(0, 0, 1));
-        TextView t = txt(label, compact ? 13 : 14, "#FFFFFF", false);
+        TextView t = mText(label, compact ? 13 : 14, Color.WHITE, notoRegular);
         t.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        t.setTextDirection(View.TEXT_DIRECTION_RTL);
         row.addView(t);
         sw.setOnCheckedChangeListener((v, checked) -> prefs.edit().putBoolean(key, checked).apply());
-        parent.addView(row, lp(-1, 46));
+        LinearLayout.LayoutParams rp = lp(-1, 52);
+        if (first) rp.topMargin = dp(4);
+        parent.addView(row, rp);
     }
 
     private Switch focusSwitch(boolean checked) {
@@ -1828,28 +1833,22 @@ public class SettingsActivity extends Activity {
         if (ambientGrid == null) return;
         ambientGrid.removeAllViews();
         List<String> activeKeys = selectedAmbientKeys(prefs);
-        int max = ambientExpanded ? AMBIENT_ITEMS.length : 2;
-
-        for (int i = 0; i < max; i += 2) {
+        int max = ambientExpanded ? AMBIENT_ITEMS.length : Math.min(6, AMBIENT_ITEMS.length);
+        int tileH = dp(compact ? 104 : 112);
+        for (int i = 0; i < max; i += 3) {
             LinearLayout row = horizontal();
             row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
             LinearLayout.LayoutParams rp = lp(-1, -2);
-            rp.topMargin = dp(i == 0 ? 0 : 8);
-
-            AmbientSoundItem item1 = AMBIENT_ITEMS[i];
-            View tile1 = createAmbientTile(item1, activeKeys.contains(item1.key));
-            row.addView(tile1, new LinearLayout.LayoutParams(0, dp(126), 1));
-
-            View spacer = new View(this);
-            row.addView(spacer, lp(8, 126));
-
-            if (i + 1 < max) {
-                AmbientSoundItem item2 = AMBIENT_ITEMS[i + 1];
-                View tile2 = createAmbientTile(item2, activeKeys.contains(item2.key));
-                row.addView(tile2, new LinearLayout.LayoutParams(0, dp(126), 1));
-            } else {
-                View empty = new View(this);
-                row.addView(empty, new LinearLayout.LayoutParams(0, dp(126), 1));
+            rp.topMargin = dp(i == 0 ? 0 : 9);
+            for (int j = 0; j < 3; j++) {
+                LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, tileH, 1);
+                if (j > 0) cp.rightMargin = dp(9);
+                if (i + j < max) {
+                    AmbientSoundItem it = AMBIENT_ITEMS[i + j];
+                    row.addView(createAmbientTile(it, activeKeys.contains(it.key)), cp);
+                } else {
+                    row.addView(new View(this), cp);
+                }
             }
             ambientGrid.addView(row, rp);
         }
@@ -1858,47 +1857,30 @@ public class SettingsActivity extends Activity {
     private View createAmbientTile(AmbientSoundItem item, boolean isSelected) {
         LinearLayout tile = vertical();
         tile.setGravity(Gravity.CENTER);
-        tile.setPadding(dp(6), dp(10), dp(6), dp(10));
-
-        GradientDrawable gd = new GradientDrawable();
-        if (isSelected) {
-            gd.setColor(Color.argb(125, 81, 70, 216));
-            gd.setCornerRadius(dp(16));
-            gd.setStroke(dp(2), Color.parseColor("#A88BFF"));
-        } else {
-            gd.setColor(Color.argb(85, 20, 20, 38));
-            gd.setCornerRadius(dp(16));
-            gd.setStroke(dp(1), Color.argb(45, 255, 255, 255));
-        }
-        tile.setBackground(gd);
+        tile.setPadding(dp(6), dp(10), dp(6), dp(6));
+        tile.setBackground(glassTileBg(isSelected));
 
         ImageView iconView = new ImageView(this);
         iconView.setImageResource(item.iconRes);
         iconView.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        LinearLayout.LayoutParams iip = lp(40, 40);
-        iip.bottomMargin = dp(8);
+        LinearLayout.LayoutParams iip = lp(34, 34);
+        iip.bottomMargin = dp(6);
         tile.addView(iconView, iip);
 
-        TextView nameView = txt(item.name, compact ? 12 : 13, isSelected ? "#A88BFF" : "#FFFFFF", true);
+        TextView nameView = mText(item.name, compact ? 11 : 12, Color.WHITE, notoBold);
         nameView.setGravity(Gravity.CENTER);
-        nameView.setSingleLine(true);
-        tile.addView(nameView);
+        nameView.setSingleLine(false);
+        nameView.setMaxLines(2);
+        tile.addView(nameView, lp(-1, -2));
 
-        // Level of this sound only (like the slider under each sound on the website), shown while it is chosen
+        // Level of this sound only (like the website), active while the sound is chosen
         SeekBar vol = new SeekBar(this);
-        vol.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         vol.setMax(100);
-        vol.setProgress(Math.round(ambientVol(item.key) * 100));
-        vol.setPadding(dp(8), 0, dp(8), 0);
-        if (Build.VERSION.SDK_INT >= 21) {
-            vol.setProgressTintList(ColorStateList.valueOf(c("#7432FF")));
-            vol.setProgressBackgroundTintList(ColorStateList.valueOf(Color.argb(110, 200, 200, 230)));
-            vol.setThumbTintList(ColorStateList.valueOf(Color.WHITE));
-        }
-        vol.setVisibility(isSelected ? View.VISIBLE : View.INVISIBLE);
+        vol.setProgress(isSelected ? Math.round(ambientVol(item.key) * 100) : 100);
+        styleThinBar(vol, isSelected ? c("#8B7CFF") : white(22), white(14), 12, isSelected, 20);
         vol.setEnabled(isSelected);
-        LinearLayout.LayoutParams vlp = lp(-1, 24);
-        vlp.topMargin = dp(6);
+        LinearLayout.LayoutParams vlp = lp(-1, 20);
+        vlp.topMargin = dp(4);
         tile.addView(vol, vlp);
         vol.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
@@ -1937,7 +1919,6 @@ public class SettingsActivity extends Activity {
             updateAmbientPlayButton();
             renderAmbientGrid();
         });
-
         return tile;
     }
 
@@ -1986,57 +1967,45 @@ public class SettingsActivity extends Activity {
         return nameForSoundKey(key);
     }
 
+    /** Glass row: radio on the right, source + sound name, «تغيير» on the left. */
     private AlertChoice buildAlertChoice(LinearLayout parent, String label, int iconRes, int topMargin) {
         AlertChoice ch = new AlertChoice();
         LinearLayout row = horizontal();
         row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(12), dp(10), dp(12), dp(10));
+        row.setPadding(dp(14), dp(14), dp(14), dp(14));
         row.setClickable(true);
 
         View radio = new View(this);
-        LinearLayout.LayoutParams rp = lp(18, 18);
-        rp.leftMargin = dp(10);
+        LinearLayout.LayoutParams rp = lp(20, 20);
+        rp.leftMargin = dp(12);
         row.addView(radio, rp);
 
         LinearLayout texts = vertical();
-        LinearLayout labelLine = horizontal();
-        labelLine.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        labelLine.setGravity(Gravity.CENTER_VERTICAL);
-        ImageView ic = new ImageView(this);
-        ic.setImageResource(iconRes);
-        ic.setColorFilter(c("#C4B8FF"));
-        LinearLayout.LayoutParams ip = lp(14, 14);
-        ip.leftMargin = dp(5);
-        labelLine.addView(ic, ip);
-        labelLine.addView(txt(label, 12, "#C4B8FF", false));
-        texts.addView(labelLine);
-
-        LinearLayout nameLine = horizontal();
-        nameLine.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        nameLine.setGravity(Gravity.CENTER_VERTICAL);
-        TextView name = txt("", 15, "#FFFFFF", true);
-        name.setSingleLine(true);
-        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        name.setMaxWidth(dp(150));
-        nameLine.addView(name, new LinearLayout.LayoutParams(-2, -2));
-        TextView badge = txt("محدد", 10, "#FFFFFF", true);
-        badge.setPadding(dp(8), dp(1), dp(8), dp(1));
-        badge.setBackground(rounded(c("#2F9E7A"), 9, 0));
-        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);
-        bp.rightMargin = dp(8);
-        bp.leftMargin = dp(8);
-        nameLine.addView(badge, bp);
+        TextView l = mText(label, compact ? 13 : 14, Color.WHITE, notoBold);
+        l.setGravity(Gravity.RIGHT);
+        l.setTextDirection(View.TEXT_DIRECTION_RTL);
+        texts.addView(l, lp(-1, -2));
+        TextView name = mText("", compact ? 11 : 12, white(62), notoRegular);
+        name.setGravity(Gravity.RIGHT);
+        name.setTextDirection(View.TEXT_DIRECTION_RTL);
         LinearLayout.LayoutParams nlp = lp(-1, -2);
-        nlp.topMargin = dp(3);
-        texts.addView(nameLine, nlp);
+        nlp.topMargin = dp(6);
+        texts.addView(name, nlp);
         row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
 
-        TextView change = txt("تغيير", 13, "#FFFFFF", true);
+        TextView change = mText("تغيير", 13, Color.WHITE, notoBold);
         change.setGravity(Gravity.CENTER);
-        change.setPadding(dp(16), dp(6), dp(16), dp(6));
-        change.setBackground(rounded(Color.argb(70, 255, 255, 255), 14, 1));
+        change.setPadding(dp(16), dp(9), dp(16), dp(9));
+        GradientDrawable cb = new GradientDrawable();
+        cb.setColor(white(12));
+        cb.setStroke(Math.max(1, dp(1) / 2 + 1), white(24));
+        cb.setCornerRadius(dp(12));
+        change.setBackground(cb);
         row.addView(change);
+
+        TextView badge = new TextView(this);   // kept for older code paths, not shown in this design
+        badge.setVisibility(View.GONE);
 
         LinearLayout.LayoutParams rlp = lp(-1, -2);
         rlp.topMargin = dp(topMargin);
@@ -2047,17 +2016,15 @@ public class SettingsActivity extends Activity {
 
     private void styleAlertChoice(AlertChoice ch, boolean selected) {
         if (ch == null) return;
-        GradientDrawable gd = new GradientDrawable();
-        gd.setCornerRadius(dp(16));
-        if (selected) { gd.setColor(Color.argb(135, 81, 70, 216)); gd.setStroke(dp(2), Color.WHITE); }
-        else { gd.setColor(Color.argb(85, 20, 20, 38)); gd.setStroke(dp(1), Color.argb(45, 255, 255, 255)); }
+        GradientDrawable gd = glassTileBg(selected);
+        gd.setCornerRadius(dp(18));
         ch.row.setBackground(gd);
         GradientDrawable dot = new GradientDrawable();
         dot.setShape(GradientDrawable.OVAL);
-        if (selected) { dot.setColor(Color.WHITE); dot.setStroke(dp(5), c("#7432FF")); }
-        else { dot.setColor(Color.TRANSPARENT); dot.setStroke(dp(2), Color.argb(150, 255, 255, 255)); }
+        if (selected) { dot.setColor(c("#5B4EE0")); dot.setStroke(dp(5), Color.WHITE); }
+        else { dot.setColor(Color.TRANSPARENT); dot.setStroke(dp(2), white(55)); }
         ch.radio.setBackground(dot);
-        ch.badge.setVisibility(selected ? View.VISIBLE : View.GONE);
+        ch.badge.setVisibility(View.GONE);
     }
 
     private void refreshAlertUi() {
@@ -2075,6 +2042,7 @@ public class SettingsActivity extends Activity {
         styleAlertChoice(alertDeviceChoice, device);
         if (alertTilesRefresh != null) alertTilesRefresh.run();
         if (alertVolumeBarRef != null) alertVolumeBarRef.setProgress(prefs.getInt("alert_volume_percent", 80));
+        if (alertVolumeText != null) alertVolumeText.setText(prefs.getInt("alert_volume_percent", 80) + "%");
     }
 
     private static final int REQ_ALERT_FILE = 208;
@@ -3034,6 +3002,15 @@ public class SettingsActivity extends Activity {
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, -2, 1);
         tl.rightMargin = dp(14);
         head.addView(title, tl);
+        if (PAGE_TIMER.equals(pageKey)) {
+            TextView save = mText("حفظ", 16, Color.WHITE, notoBold);
+            save.setGravity(Gravity.CENTER);
+            GradientDrawable sg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{c("#6F61FF"), c("#5B4EE0")});
+            sg.setCornerRadius(dp(14));
+            save.setBackground(sg);
+            save.setOnClickListener(v -> saveSettings());
+            head.addView(save, lp(compact ? 70 : 78, 48));
+        }
         LinearLayout.LayoutParams hl = lp(-1, 48);
         hl.topMargin = dp(8);
         page.addView(head, hl);
