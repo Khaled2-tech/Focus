@@ -386,7 +386,7 @@ public class SettingsActivity extends Activity {
         pageKey = getIntent() != null ? getIntent().getStringExtra(EXTRA_PAGE) : null;
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(bgColor);
-        boolean timelinePage = PAGE_TIMELINE.equals(pageKey) || PAGE_TIMER.equals(pageKey);
+        boolean timelinePage = pageKey != null;   // every settings page uses the drawn violet gradient
         if (pageKey == null || timelinePage) {
             // Settings list / timeline: drawn gradient (no image kept in memory), light bar icons
             root.setBackground(timelinePage ? timelineBackdrop(this) : menuBackdrop(this));
@@ -442,7 +442,7 @@ public class SettingsActivity extends Activity {
 
     /** Back arrow on the right, page name in the middle, «حفظ» on the left only on the timer page. */
     private void buildHeader(LinearLayout page, boolean isDark) {
-        if (PAGE_TIMELINE.equals(pageKey) || PAGE_TIMER.equals(pageKey)) { glassHeader(page); return; }
+        if (pageKey != null) { glassHeader(page); return; }
         FrameLayout header = new FrameLayout(this);
         header.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
 
@@ -818,41 +818,34 @@ public class SettingsActivity extends Activity {
 
     /** 4. السمة: built after the first frame so opening settings stays light. */
     private void buildThemeCard(LinearLayout page) {
-        // 4. السمة
-        LinearLayout theme = card(page);
-        LinearLayout themeHeader = horizontal();
-        themeHeader.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        themeHeader.setGravity(Gravity.CENTER_VERTICAL);
-        TextView addImage = txt("＋  صورة من الجهاز", 14, "#FFFFFF", true);
+        glassPagePadding(page);
+        LinearLayout theme = timerCard(page);
+        LinearLayout head = timerTitle(theme, "السمة", R.drawable.ic_palette, "#C04A8E");
+        TextView addImage = mText("صورة من الجهاز", compact ? 12 : 13, Color.WHITE, notoBold);
         addImage.setGravity(Gravity.CENTER);
-        addImage.setBackground(rounded(c("#6252D0"), 20, 0));
-        themeHeader.addView(addImage, lp(145, 38));
+        addImage.setSingleLine(true);
+        addImage.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        android.graphics.drawable.Drawable plus = tinted(R.drawable.ic_plus, Color.WHITE, 15);
+        addImage.setCompoundDrawablesRelative(null, null, plus, null);
+        addImage.setCompoundDrawablePadding(dp(8));
+        addImage.setPadding(dp(14), 0, dp(14), 0);
+        addImage.setBackground(glassBtnBg(13));
+        head.addView(addImage, lp(-2, 38));
         addImage.setOnClickListener(v -> pickImage());
-        View themeSpacer = new View(this);
-        themeHeader.addView(themeSpacer, new LinearLayout.LayoutParams(0, 0, 1));
-        TextView themeTitle = txt("السمة", compact ? 16 : 18, "#FFFFFF", true);
-        themeTitle.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-        themeHeader.addView(themeTitle);
-        ImageView themeIcon = new ImageView(this);
-        themeIcon.setImageResource(R.drawable.ic_palette);
-        themeIcon.setColorFilter(c("#A88BFF"));
-        LinearLayout.LayoutParams tip = lp(24, 24);
-        tip.leftMargin = dp(8);
-        themeHeader.addView(themeIcon, tip);
-        theme.addView(themeHeader, lp(-1, 40));
 
         themeGrid = vertical();
         LinearLayout.LayoutParams gp = lp(-1, -2);
-        gp.topMargin = dp(8);
+        gp.topMargin = dp(14);
         theme.addView(themeGrid, gp);
 
-        moreThemes = txt("إظهار المزيد", 16, "#FFFFFF", true);
+        moreThemes = mText("إظهار المزيد", compact ? 14 : 15, Color.WHITE, notoBold);
         moreThemes.setGravity(Gravity.CENTER);
-        moreThemes.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_chevron_down, 0, 0, 0);
+        moreThemes.setCompoundDrawablesWithIntrinsicBounds(tinted(R.drawable.ic_chevron_down, Color.WHITE, 16), null, null, null);
         moreThemes.setCompoundDrawablePadding(dp(8));
-        moreThemes.setBackground(rounded(c("#6252D0"), 26, 0));
-        LinearLayout.LayoutParams mp = lp(-1, 46);
-        mp.topMargin = dp(10);
+        moreThemes.setPadding(dp(16), 0, dp(16), 0);
+        moreThemes.setBackground(glassBtnBg(16));
+        LinearLayout.LayoutParams mp = lp(-1, 48);
+        mp.topMargin = dp(14);
         theme.addView(moreThemes, mp);
         moreThemes.setOnClickListener(v -> {
             expanded = !expanded;
@@ -863,7 +856,85 @@ public class SettingsActivity extends Activity {
         renderThemes();
     }
 
+    /* ---------- shared bits of the glass pages ---------- */
+
+    private void glassPagePadding(LinearLayout page) {
+        loadFonts();
+        loadMenuFonts();
+        int side = dp(compact ? 14 : 17);
+        page.setPadding(side, dp(10), side, dp(28));
+    }
+
+    private android.graphics.drawable.Drawable tinted(int res, int color, int sizeDp) {
+        android.graphics.drawable.Drawable d = getResources().getDrawable(res, getTheme()).mutate();
+        d.setTint(color);
+        d.setBounds(0, 0, dp(sizeDp), dp(sizeDp));
+        return d;
+    }
+
+    private GradientDrawable glassBtnBg(int radiusDp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(white(9));
+        g.setStroke(Math.max(1, dp(1) / 2 + 1), white(20));
+        g.setCornerRadius(dp(radiusDp));
+        return g;
+    }
+
+    private GradientDrawable primaryBtnBg(int radiusDp) {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.RIGHT_LEFT, new int[]{c("#5B4EE0"), c("#6A5CFF")});
+        g.setCornerRadius(dp(radiusDp));
+        return g;
+    }
+
+    private TextView glassSub(String s, float sp, int alphaPct) {
+        TextView t = mText(s, sp, white(alphaPct), notoRegular);
+        t.setSingleLine(false);
+        t.setGravity(Gravity.RIGHT);
+        t.setTextDirection(View.TEXT_DIRECTION_RTL);
+        return t;
+    }
+
+    private void addDots(LinearLayout parent, int topDp) {
+        LinearLayout.LayoutParams dl = lp(-1, 2);
+        dl.topMargin = dp(topDp);
+        parent.addView(dottedLine(), dl);
+    }
+
+    /** Dotted line, then label + hint on the right and a value pill on the left. */
+    private LinearLayout glassValueRow(LinearLayout parent, String label, String hint, TextView valueView) {
+        addDots(parent, parent.getChildCount() == 0 ? 14 : 2);
+        LinearLayout row = horizontal();
+        row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(14), 0, dp(14));
+        LinearLayout col = vertical();
+        TextView l = mText(label, compact ? 14 : 15, Color.WHITE, notoBold);
+        l.setGravity(Gravity.RIGHT);
+        l.setTextDirection(View.TEXT_DIRECTION_RTL);
+        col.addView(l, lp(-1, -2));
+        TextView h = glassSub(hint, compact ? 11 : 11.5f, 60);
+        LinearLayout.LayoutParams hp = lp(-1, -2);
+        hp.topMargin = dp(5);
+        col.addView(h, hp);
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+        valueView.setTypeface(notoRegular);
+        valueView.setTextColor(Color.WHITE);
+        valueView.setTextSize(compact ? 13 : 14);
+        valueView.setGravity(Gravity.CENTER);
+        valueView.setSingleLine(true);
+        valueView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        valueView.setMinWidth(dp(compact ? 120 : 140));
+        valueView.setMaxWidth(dp(170));
+        valueView.setPadding(dp(14), dp(12), dp(14), dp(12));
+        valueView.setBackground(inputBg());
+        LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(-2, -2);
+        vp.rightMargin = dp(12);
+        row.addView(valueView, vp);
+        parent.addView(row, lp(-1, -2));
+        return row;
+    }
     private TextView siteStateText;
+    private LinearLayout siteStatePill;
     private View siteStateDot;
     private TextView siteIpText;
     private final android.os.Handler siteHandler = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -877,80 +948,68 @@ public class SettingsActivity extends Activity {
 
     /** Same card as "الاتصال بالهاتف" on the website, from the phone side. */
     private void buildSiteConnectionCard(LinearLayout page) {
-        LinearLayout box = card(page);
+        glassPagePadding(page);
+        LinearLayout box = timerCard(page);
+        LinearLayout head = timerTitle(box, "الاتصال بالموقع", R.drawable.ic_wifi, "#2E9B57");
 
-        // Header: title + icon on the right, connection state on the left
-        LinearLayout head = horizontal();
-        head.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-
-        LinearLayout state = horizontal();
-        state.setGravity(Gravity.CENTER_VERTICAL);
-        state.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        state.setPadding(dp(10), dp(4), dp(10), dp(4));
-        state.setBackground(rounded(Color.argb(30, 255, 255, 255), 14, 1));
+        siteStatePill = horizontal();
+        siteStatePill.setGravity(Gravity.CENTER_VERTICAL);
+        siteStatePill.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        siteStatePill.setPadding(dp(12), dp(6), dp(12), dp(6));
         siteStateDot = new View(this);
-        LinearLayout.LayoutParams dlp = lp(8, 8);
-        dlp.leftMargin = dp(6);
-        state.addView(siteStateDot, dlp);
-        siteStateText = txt("غير متصل", compact ? 12 : 13, "#D0C9EC", false);
-        state.addView(siteStateText);
-        head.addView(state);
+        siteStatePill.addView(siteStateDot, lp(8, 8));
+        siteStateText = mText("غير متصل", compact ? 11 : 12, Color.WHITE, notoRegular);
+        siteStateText.setSingleLine(true);
+        LinearLayout.LayoutParams stp = new LinearLayout.LayoutParams(-2, -2);
+        stp.rightMargin = dp(7);
+        siteStatePill.addView(siteStateText, stp);
+        head.addView(siteStatePill, new LinearLayout.LayoutParams(-2, -2));
 
-        head.addView(new View(this), new LinearLayout.LayoutParams(0, 0, 1));
-        TextView title = txt("الاتصال بالموقع", compact ? 16 : 18, "#FFFFFF", true);
-        title.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-        head.addView(title);
-        ImageView icon = new ImageView(this);
-        icon.setImageResource(R.drawable.ic_wifi);
-        icon.setColorFilter(c("#A88BFF"));
-        LinearLayout.LayoutParams ip = lp(24, 24);
-        ip.leftMargin = dp(8);
-        head.addView(icon, ip);
-        LinearLayout.LayoutParams hp = lp(-1, 38);
-        hp.bottomMargin = dp(6);
-        box.addView(head, hp);
-
-        // Site address row
-        LinearLayout labelCol = vertical();
-        TextView label = txt("عنوان الموقع", compact ? 13 : 14, "#FFFFFF", true);
+        addDots(box, 16);
+        TextView label = mText("عنوان الموقع", compact ? 14 : 15, Color.WHITE, notoBold);
         label.setGravity(Gravity.RIGHT);
-        labelCol.addView(label, lp(-1, -2));
-        siteIpText = txt("افتحه في متصفح التاب على نفس الشبكة", compact ? 11 : 12, "#C4B8FF", false);
-        siteIpText.setGravity(Gravity.RIGHT);
+        label.setTextDirection(View.TEXT_DIRECTION_RTL);
+        LinearLayout.LayoutParams lbp = lp(-1, -2);
+        lbp.topMargin = dp(14);
+        box.addView(label, lbp);
+        siteIpText = glassSub("افتحه في متصفح التاب على نفس الشبكة", compact ? 11 : 11.5f, 60);
+        siteIpText.setLineSpacing(dp(3), 1f);
         LinearLayout.LayoutParams sp = lp(-1, -2);
-        sp.topMargin = dp(4);
-        labelCol.addView(siteIpText, sp);
-        box.addView(labelCol, lp(-1, -2));
+        sp.topMargin = dp(6);
+        box.addView(siteIpText, sp);
 
         final String siteUrl = "http://Focus.Local:" + FocusWebServer.PORT;
-        TextView url = txt(siteUrl, compact ? 15 : 16, "#FFFFFF", true);
+        TextView url = mText(siteUrl, compact ? 15 : 16, Color.WHITE, faceDigits);
         url.setTextDirection(View.TEXT_DIRECTION_LTR);
+        url.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         url.setGravity(Gravity.CENTER);
-        url.setBackground(rounded(Color.parseColor("#3F4773"), 24, 1));
-        url.setTextIsSelectable(false);
+        url.setSingleLine(true);
+        url.setCompoundDrawables(null, null, tinted(R.drawable.ic_copy, white(70), 16), null);
+        url.setCompoundDrawablePadding(dp(10));
+        url.setPadding(dp(14), 0, dp(14), 0);
+        url.setBackground(glassTileBg(false));
         url.setOnClickListener(v -> copyText(siteUrl));
-        LinearLayout.LayoutParams up = lp(-1, compact ? 44 : 48);
-        up.topMargin = dp(10);
+        LinearLayout.LayoutParams up = lp(-1, compact ? 48 : 52);
+        up.topMargin = dp(14);
         box.addView(url, up);
 
-        TextView hint = txt("اضغط على العنوان لنسخه", compact ? 11 : 12, "#9A93C4", false);
+        TextView hint = glassSub("اضغط على العنوان لنسخه", compact ? 11 : 11.5f, 55);
         hint.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams hlp = lp(-1, -2);
-        hlp.topMargin = dp(6);
+        hlp.topMargin = dp(8);
         box.addView(hint, hlp);
 
-        // Restart button (same place as "إعادة الاتصال بالهاتف" on the website)
-        LinearLayout btnRow = horizontal();
-        btnRow.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        TextView restart = txt("إعادة تشغيل الاتصال بالموقع", compact ? 14 : 15, "#FFFFFF", true);
+        TextView restart = mText("إعادة تشغيل الاتصال بالموقع", compact ? 14 : 15, Color.WHITE, notoBold);
         restart.setGravity(Gravity.CENTER);
-        restart.setPadding(dp(18), 0, dp(18), 0);
-        restart.setBackground(rounded(c("#5146D8"), 22, 0));
-        btnRow.addView(restart, new LinearLayout.LayoutParams(-2, dp(44)));
-        LinearLayout.LayoutParams bp = lp(-1, -2);
-        bp.topMargin = dp(12);
-        box.addView(btnRow, bp);
+        restart.setSingleLine(true);
+        restart.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        restart.setCompoundDrawablesRelative(null, null, tinted(R.drawable.ic_refresh_cw, Color.WHITE, 17), null);
+        restart.setCompoundDrawablePadding(dp(8));
+        restart.setPadding(dp(14), 0, dp(14), 0);
+        restart.setBackground(primaryBtnBg(16));
+        LinearLayout.LayoutParams bp = lp(-1, 48);
+        bp.topMargin = dp(16);
+        box.addView(restart, bp);
         restart.setOnClickListener(v -> {
             try {
                 Intent i = new Intent(this, TimerService.class);
@@ -971,39 +1030,24 @@ public class SettingsActivity extends Activity {
 
     /** "التذكير": daily study reminder at a chosen time with a device alarm sound. */
     private void buildReminderCard(LinearLayout page) {
-        LinearLayout box = card(page);
-
-        // Header: switch on the left, title + alarm icon on the right (like the website card)
-        LinearLayout head = horizontal();
-        head.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        head.setGravity(Gravity.CENTER_VERTICAL);
+        glassPagePadding(page);
+        LinearLayout box = timerCard(page);
+        LinearLayout head = timerTitle(box, "التذكير", R.drawable.ic_alarm, "#E0703A");
         Switch sw = focusSwitch(ReminderScheduler.isEnabled(this));
         head.addView(sw);
-        head.addView(new View(this), new LinearLayout.LayoutParams(0, 0, 1));
-        TextView title = txt("التذكير", compact ? 16 : 18, "#FFFFFF", true);
-        title.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-        head.addView(title);
-        ImageView icon = new ImageView(this);
-        icon.setImageResource(R.drawable.ic_alarm);
-        icon.setColorFilter(c("#A88BFF"));
-        LinearLayout.LayoutParams ip = lp(24, 24);
-        ip.leftMargin = dp(8);
-        head.addView(icon, ip);
-        LinearLayout.LayoutParams hp = lp(-1, 38);
-        hp.bottomMargin = dp(4);
-        box.addView(head, hp);
 
-        TextView sub = txt("اختر وقتًا لتنبيهك ببدء المذاكرة.", compact ? 12 : 13, "#C4B8FF", false);
-        sub.setGravity(Gravity.RIGHT);
-        sub.setLineSpacing(dp(3), 1f);
-        box.addView(sub, lp(-1, -2));
+        TextView sub = glassSub("اختر وقتًا لتنبيهك ببدء المذاكرة.", compact ? 12 : 13, 62);
+        LinearLayout.LayoutParams sbp = lp(-1, -2);
+        sbp.topMargin = dp(12);
+        box.addView(sub, sbp);
 
         // Rest days get no reminder
-        reminderRestNote = txt("", compact ? 12 : 13, "#C4B8FF", false);
-        reminderRestNote.setGravity(Gravity.RIGHT);
+        reminderRestNote = glassSub("", compact ? 11 : 12, 62);
+        reminderRestNote.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        reminderRestNote.setCompoundDrawables(null, null, tinted(R.drawable.ic_rest_day, c("#A88BFF"), 14), null);
         reminderRestNote.setCompoundDrawablePadding(dp(6));
         LinearLayout.LayoutParams rnp = lp(-1, -2);
-        rnp.topMargin = dp(6);
+        rnp.topMargin = dp(8);
         box.addView(reminderRestNote, rnp);
         refreshReminderRestNote();
 
@@ -1011,9 +1055,10 @@ public class SettingsActivity extends Activity {
         box.addView(rows, lp(-1, -2));
 
         // Time
-        reminderTimeText = txt(ReminderScheduler.label(ReminderScheduler.hour(this), ReminderScheduler.minute(this)), 15, "#FFFFFF", true);
-        LinearLayout timeRow = reminderRow(rows, "وقت التذكير", "صباحًا أو مساءً", reminderTimeText);
-        timeRow.setOnClickListener(v -> {
+        reminderTimeText = new TextView(this);
+        reminderTimeText.setText(ReminderScheduler.label(ReminderScheduler.hour(this), ReminderScheduler.minute(this)));
+        LinearLayout timeRow = glassValueRow(rows, "وقت التذكير", "صباحًا أو مساءً", reminderTimeText);
+        View.OnClickListener pickTime = v -> {
             android.app.TimePickerDialog d = new android.app.TimePickerDialog(this,
                     android.R.style.Theme_Material_Dialog,
                     (tp, h, m) -> {
@@ -1024,13 +1069,18 @@ public class SettingsActivity extends Activity {
                             Toast.makeText(this, "سيذكّرك Focus يوميًا في " + ReminderScheduler.label(h, m), Toast.LENGTH_SHORT).show();
                     }, ReminderScheduler.hour(this), ReminderScheduler.minute(this), false);
             d.show();
-        });
+        };
+        timeRow.setOnClickListener(pickTime);
+        reminderTimeText.setOnClickListener(pickTime);
 
         // Sound (device alarm sounds)
-        reminderSoundText = txt(reminderSoundTitle(), 15, "#FFFFFF", true);
-        LinearLayout soundRow = reminderRow(rows, "صوت التنبيه", "اختر نغمة رنين من جهازك.", reminderSoundText);
-        soundRow.setOnClickListener(v -> showRingtonePicker("صوت التذكير", prefs.getString("reminder_sound_uri", ""),
-                prefs.getString("reminder_sound_name", ""), REQ_REMINDER_FILE, this::saveReminderSound));
+        reminderSoundText = new TextView(this);
+        reminderSoundText.setText(reminderSoundTitle());
+        LinearLayout soundRow = glassValueRow(rows, "صوت التنبيه", "اختر نغمة رنين من جهازك.", reminderSoundText);
+        View.OnClickListener pickSound = v -> showRingtonePicker("صوت التذكير", prefs.getString("reminder_sound_uri", ""),
+                prefs.getString("reminder_sound_name", ""), REQ_REMINDER_FILE, this::saveReminderSound);
+        soundRow.setOnClickListener(pickSound);
+        reminderSoundText.setOnClickListener(pickSound);
 
         rows.setAlpha(ReminderScheduler.isEnabled(this) ? 1f : 0.5f);
         sw.setOnCheckedChangeListener((v, checked) -> {
@@ -1049,38 +1099,32 @@ public class SettingsActivity extends Activity {
 
     /** "تصدير البيانات": saves / loads every study session and break in a readable Focus file. */
     private void buildDataCard(LinearLayout page) {
-        LinearLayout box = card(page);
+        glassPagePadding(page);
+        LinearLayout box = timerCard(page);
+        timerTitle(box, "تصدير البيانات", R.drawable.ic_database_import_export, "#64748B");
 
-        LinearLayout head = horizontal();
-        head.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(new View(this), new LinearLayout.LayoutParams(0, 0, 1));
-        TextView title = txt("تصدير البيانات", compact ? 16 : 18, "#FFFFFF", true);
-        title.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-        head.addView(title);
-        // Same icon tile as the row in the settings list
-        View icon = tile(R.drawable.ic_database_import_export, "#64748B", 32, 11, 18);
-        LinearLayout.LayoutParams ip = lp(32, 32);
-        ip.leftMargin = dp(8);
-        head.addView(icon, ip);
-        LinearLayout.LayoutParams hp = lp(-1, 38);
-        hp.bottomMargin = dp(4);
-        box.addView(head, hp);
-
+        dataSummaryText = glassSub("", compact ? 12 : 13, 85);
+        dataSummaryText.setLineSpacing(dp(6), 1f);
+        dataSummaryText.setPadding(dp(14), dp(14), dp(14), dp(14));
+        dataSummaryText.setBackground(glassTileBg(false));
+        LinearLayout.LayoutParams dsp = lp(-1, -2);
+        dsp.topMargin = dp(16);
+        box.addView(dataSummaryText, dsp);
+        refreshDataSummary();
 
         LinearLayout btns = horizontal();
         btns.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         TextView exp = dataButton("تصدير البيانات", R.drawable.ic_download, true);
         TextView imp = dataButton("استيراد البيانات", R.drawable.ic_upload, false);
-        LinearLayout.LayoutParams e1 = new LinearLayout.LayoutParams(0, dp(46), 1);
-        e1.leftMargin = dp(6);
-        LinearLayout.LayoutParams e2 = new LinearLayout.LayoutParams(0, dp(46), 1);
-        e2.rightMargin = dp(6);
+        LinearLayout.LayoutParams e1 = new LinearLayout.LayoutParams(0, dp(48), 1);
+        LinearLayout.LayoutParams e2 = new LinearLayout.LayoutParams(0, dp(48), 1);
+        e2.rightMargin = dp(10);
         btns.addView(exp, e1);
         btns.addView(imp, e2);
         LinearLayout.LayoutParams bp = lp(-1, -2);
-        bp.topMargin = dp(12);
+        bp.topMargin = dp(14);
         box.addView(btns, bp);
+
 
         exp.setOnClickListener(v -> {
             if (SessionLog.all(this).length() == 0) {
@@ -1118,7 +1162,9 @@ public class SettingsActivity extends Activity {
         b.setPadding(dp(12), 0, dp(12), 0);
         b.setTextDirection(View.TEXT_DIRECTION_RTL);
         b.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        b.setBackground(primary ? rounded(c("#5146D8"), 22, 0) : rounded(Color.argb(40, 255, 255, 255), 22, 1));
+        loadMenuFonts();
+        b.setTypeface(notoBold);
+        b.setBackground(primary ? primaryBtnBg(16) : glassBtnBg(16));
         return b;
     }
 
@@ -1368,6 +1414,13 @@ public class SettingsActivity extends Activity {
         d.setShape(GradientDrawable.OVAL);
         d.setColor(dot);
         siteStateDot.setBackground(d);
+        if (siteStatePill != null) {
+            GradientDrawable pg = new GradientDrawable();
+            pg.setCornerRadius(dp(12));
+            pg.setColor(Color.argb(30, Color.red(dot), Color.green(dot), Color.blue(dot)));
+            pg.setStroke(Math.max(1, dp(1) / 2 + 1), Color.argb(90, Color.red(dot), Color.green(dot), Color.blue(dot)));
+            siteStatePill.setBackground(pg);
+        }
         String ip = FocusMdnsHelper.getLocalIpAddress();
         if (siteIpText != null) {
             siteIpText.setText(ip != null && !ip.isEmpty()
@@ -1638,10 +1691,10 @@ public class SettingsActivity extends Activity {
         for (int i = 0; i < max; i += 2) {
             LinearLayout row = horizontal();
             LinearLayout.LayoutParams rp = lp(-1, -2);
-            rp.topMargin = dp(i == 0 ? 0 : 8);
+            rp.topMargin = dp(i == 0 ? 0 : 10);
             row.addView(tiles.get(i), new LinearLayout.LayoutParams(0, dp(tileH), 1));
             View spacer = new View(this);
-            row.addView(spacer, lp(8, tileH));
+            row.addView(spacer, lp(10, tileH));
             if (i + 1 < max) {
                 row.addView(tiles.get(i + 1), new LinearLayout.LayoutParams(0, dp(tileH), 1));
             } else {
@@ -1653,42 +1706,11 @@ public class SettingsActivity extends Activity {
     }
 
     private FrameLayout deviceImageTile(String uriString, int tileH) {
-        FrameLayout tile = new FrameLayout(this);
-        tile.setClipToOutline(true);
-        tile.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
-        tile.setBackground(rounded(Color.argb(90, 20, 20, 36), 14, 0));
-
         ImageView iv = new ImageView(this);
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        Glide.with(this).load(Uri.parse(uriString))
-                .apply(thumb())
-                .into(iv);
-        tile.addView(iv, new FrameLayout.LayoutParams(-1, -1));
-
-        View scrim = new View(this);
-        GradientDrawable gd = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{Color.TRANSPARENT, Color.argb(190, 10, 10, 22)});
-        scrim.setBackground(gd);
-        tile.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
-
-        TextView tv = txt("صورة الجهاز", compact ? 12 : 13, "#FFFFFF", true);
-        tv.setGravity(Gravity.CENTER);
-        FrameLayout.LayoutParams tvLp = new FrameLayout.LayoutParams(-1, -2);
-        tvLp.gravity = Gravity.BOTTOM;
-        tvLp.bottomMargin = dp(8);
-        tile.addView(tv, tvLp);
-
+        Glide.with(this).load(Uri.parse(uriString)).apply(thumb()).into(iv);
         boolean isSelected = prefs.getString("custom_background_uri", null) != null;
-        if (isSelected) {
-            View selected = new View(this);
-            GradientDrawable stroke = new GradientDrawable();
-            stroke.setColor(Color.TRANSPARENT);
-            stroke.setCornerRadius(dp(14));
-            stroke.setStroke(dp(3), c("#FFFFFF"));
-            selected.setBackground(stroke);
-            tile.addView(selected, new FrameLayout.LayoutParams(-1, -1));
-        }
-
+        FrameLayout tile = glassThemeTile(iv, "صورة الجهاز", isSelected);
         tile.setOnClickListener(v -> {
             prefs.edit().putString("custom_background_uri", uriString).apply();
             renderThemes();
@@ -1698,43 +1720,66 @@ public class SettingsActivity extends Activity {
         return tile;
     }
 
-    private FrameLayout themeTile(int index, int tileH) {
-        String name = themeNames[index];
-        String file = themeFiles[index];
+    /** Theme picture with rounded corners, name at the bottom right, violet ring + check when chosen. */
+    private FrameLayout glassThemeTile(ImageView iv, String name, boolean isSelected) {
         FrameLayout tile = new FrameLayout(this);
         tile.setClipToOutline(true);
         tile.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
-        tile.setBackground(rounded(Color.argb(90, 20, 20, 36), 14, 0));
-
-        ImageView iv = new ImageView(this);
-        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        loadImage(file, iv);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.argb(90, 20, 14, 50));
+        bg.setCornerRadius(dp(18));
+        tile.setBackground(bg);
         tile.addView(iv, new FrameLayout.LayoutParams(-1, -1));
 
         View scrim = new View(this);
-        GradientDrawable gd = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{Color.TRANSPARENT, Color.argb(190, 10, 10, 22)});
-        scrim.setBackground(gd);
+        scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.TRANSPARENT, Color.TRANSPARENT, Color.argb(190, 20, 14, 50)}));
         tile.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
 
-        TextView tv = txt(name, compact ? 12 : 13, "#FFFFFF", true);
-        tv.setGravity(Gravity.CENTER);
-        FrameLayout.LayoutParams tvLp = new FrameLayout.LayoutParams(-1, -2);
-        tvLp.gravity = Gravity.BOTTOM;
-        tvLp.bottomMargin = dp(8);
+        TextView tv = mText(name, compact ? 12 : 13, Color.WHITE, notoBold);
+        tv.setSingleLine(true);
+        tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        FrameLayout.LayoutParams tvLp = new FrameLayout.LayoutParams(-2, -2);
+        tvLp.gravity = Gravity.BOTTOM | Gravity.RIGHT;
+        tvLp.bottomMargin = dp(10);
+        tvLp.rightMargin = dp(12);
+        tvLp.leftMargin = dp(8);
         tile.addView(tv, tvLp);
 
-        boolean isSelected = prefs.getString("custom_background_uri", null) == null
-                && name.equals(prefs.getString("selected_theme", "Morning Sun"));
         if (isSelected) {
-            View selected = new View(this);
+            View ring = new View(this);
             GradientDrawable stroke = new GradientDrawable();
             stroke.setColor(Color.TRANSPARENT);
-            stroke.setCornerRadius(dp(14));
-            stroke.setStroke(dp(3), c("#FFFFFF"));
-            selected.setBackground(stroke);
-            tile.addView(selected, new FrameLayout.LayoutParams(-1, -1));
+            stroke.setCornerRadius(dp(18));
+            stroke.setStroke(dp(3), c("#8B7CFF"));
+            ring.setBackground(stroke);
+            tile.addView(ring, new FrameLayout.LayoutParams(-1, -1));
+            ImageView check = new ImageView(this);
+            check.setImageResource(R.drawable.ic_check_white);
+            check.setPadding(dp(5), dp(5), dp(5), dp(5));
+            GradientDrawable cb = new GradientDrawable();
+            cb.setShape(GradientDrawable.OVAL);
+            cb.setColor(c("#5B4EE0"));
+            cb.setStroke(dp(2), Color.WHITE);
+            check.setBackground(cb);
+            FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(dp(26), dp(26));
+            clp.gravity = Gravity.TOP | Gravity.LEFT;
+            clp.topMargin = dp(10);
+            clp.leftMargin = dp(10);
+            tile.addView(check, clp);
         }
+        return tile;
+    }
+
+    private FrameLayout themeTile(int index, int tileH) {
+        String name = themeNames[index];
+        String file = themeFiles[index];
+        ImageView iv = new ImageView(this);
+        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        loadImage(file, iv);
+        boolean isSelected = prefs.getString("custom_background_uri", null) == null
+                && name.equals(prefs.getString("selected_theme", "Morning Sun"));
+        FrameLayout tile = glassThemeTile(iv, name, isSelected);
         tile.setOnClickListener(v -> {
             prefs.edit().putString("selected_theme", name).remove("custom_background_uri").apply();
             renderThemes();
@@ -2709,25 +2754,18 @@ public class SettingsActivity extends Activity {
 
     private LinearLayout ovBox(LinearLayout parent, String title, int[] colors, boolean first) {
         LinearLayout box = vertical();
-        box.setPadding(dp(14), dp(14), dp(14), dp(14));
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TR_BL, colors);
-        g.setCornerRadius(dp(16));
+        box.setPadding(dp(16), dp(16), dp(16), dp(16));
+        GradientDrawable g = first
+                ? new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{Color.argb(80, 128, 104, 240), Color.argb(56, 140, 110, 230), Color.argb(40, 128, 104, 240)})
+                : new GradientDrawable();
+        if (!first) g.setColor(white(8));
+        g.setCornerRadius(dp(20));
+        g.setStroke(Math.max(1, dp(1) / 2 + 1), white(16));
         box.setBackground(g);
-
-        FrameLayout head = new FrameLayout(this);
-        TextView t = txt(title, compact ? 13 : 14, "#FFFFFF", false);
-        t.setTypeface(faceBold);
-        t.setGravity(Gravity.RIGHT);
-        FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(-1, -2);
-        tlp.leftMargin = dp(24);
-        head.addView(t, tlp);
-        ImageView ic = new ImageView(this);
-        ic.setImageResource(R.drawable.ic_ov_focus);
-        FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(dp(17), dp(20));
-        ilp.gravity = Gravity.LEFT | Gravity.TOP;
-        head.addView(ic, ilp);
-        box.addView(head, lp(-1, -2));
-
+        TextView t = glassSub(title, compact ? 11 : 12, 70);
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        box.addView(t, lp(-1, -2));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -1, 1);
         if (!first) p.rightMargin = dp(10);
         parent.addView(box, p);
@@ -2735,61 +2773,52 @@ public class SettingsActivity extends Activity {
     }
 
     private void buildOverviewPage(LinearLayout page) {
-        loadFonts();
+        glassPagePadding(page);
         LinearLayout boxes = horizontal();
         boxes.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         boxes.setBaselineAligned(false);
         LinearLayout.LayoutParams bp = lp(-1, -2);
-        bp.topMargin = dp(16);
+        bp.topMargin = dp(18);
         page.addView(boxes, bp);
 
-        LinearLayout today = ovBox(boxes, "وقت التركيز (اليوم)", new int[]{c("#FFD900"), c("#FF6200")}, true);
-        ovTodayValue = txt("0M", compact ? 24 : 26, "#FFFFFF", false);
-        ovTodayValue.setTypeface(faceDigits);
+        LinearLayout today = ovBox(boxes, "وقت التركيز (اليوم)", null, true);
+        ovTodayValue = mText("0M", compact ? 25 : 28, Color.WHITE, faceDigits);
+        ovTodayValue.setSingleLine(true);
         ovTodayValue.setGravity(Gravity.RIGHT);
         ovTodayValue.setTextDirection(View.TEXT_DIRECTION_LTR);
         LinearLayout.LayoutParams vp = lp(-1, -2);
-        vp.topMargin = dp(14);
+        vp.topMargin = dp(12);
         today.addView(ovTodayValue, vp);
-        ovTodayDelta = txt("", compact ? 12 : 13, "#FFFFFF", false);
-        ovTodayDelta.setTypeface(faceBold);
-        ovTodayDelta.setGravity(Gravity.RIGHT);
+        ovTodayDelta = glassSub("", compact ? 11 : 11.5f, 62);
         LinearLayout.LayoutParams dlp = lp(-1, -2);
-        dlp.topMargin = dp(12);
+        dlp.topMargin = dp(8);
         today.addView(ovTodayDelta, dlp);
 
-        LinearLayout week = ovBox(boxes, "وقت التركيز (هذا الأسبوع)", new int[]{c("#642EEA"), c("#290682")}, false);
-        ovWeekValue = txt("0M", compact ? 24 : 26, "#FFFFFF", false);
-        ovWeekValue.setTypeface(faceDigits);
+        LinearLayout week = ovBox(boxes, "وقت التركيز (هذا الأسبوع)", null, false);
+        ovWeekValue = mText("0M", compact ? 25 : 28, Color.WHITE, faceDigits);
+        ovWeekValue.setSingleLine(true);
         ovWeekValue.setGravity(Gravity.RIGHT);
         ovWeekValue.setTextDirection(View.TEXT_DIRECTION_LTR);
         LinearLayout.LayoutParams wp = lp(-1, -2);
-        wp.topMargin = dp(14);
+        wp.topMargin = dp(12);
         week.addView(ovWeekValue, wp);
-        ovWeekRange = txt("", compact ? 12 : 13, "#FFFFFF", false);
-        ovWeekRange.setTypeface(faceBold);
-        ovWeekRange.setGravity(Gravity.RIGHT);
+        ovWeekRange = glassSub("", compact ? 11 : 11.5f, 60);
         LinearLayout.LayoutParams wrp = lp(-1, -2);
-        wrp.topMargin = dp(12);
+        wrp.topMargin = dp(8);
         week.addView(ovWeekRange, wrp);
 
-        LinearLayout chartCard = card(page);
-        chartCard.setPadding(dp(14), dp(14), dp(14), dp(10));
-        TextView ct = txt("اتجاه التركيز هذا الأسبوع", compact ? 17 : 19, "#FFFFFF", false);
-        ct.setTypeface(faceBold);
-        ct.setGravity(Gravity.RIGHT);
-        chartCard.addView(ct, lp(-1, -2));
-        TextView hint = txt("اضغط على أي عمود لترى وقت مذاكرتك في ذلك اليوم.", compact ? 11 : 12, "#C4B8FF", false);
-        hint.setTypeface(faceText);
-        hint.setGravity(Gravity.RIGHT);
-        LinearLayout.LayoutParams hp = lp(-1, -2);
-        hp.topMargin = dp(4);
-        chartCard.addView(hint, hp);
+        LinearLayout chartCard = timerCard(page);
+        timerTitle(chartCard, "اتجاه التركيز هذا الأسبوع", R.drawable.ic_overview, "#2E8FD6");
         ovChart = new FocusBarChart(this);
-        ovChart.setFonts(faceText, faceDigits);
-        LinearLayout.LayoutParams chp = lp(-1, compact ? 210 : 230);
-        chp.topMargin = dp(8);
+        ovChart.setFonts(notoRegular, faceDigits);
+        LinearLayout.LayoutParams chp = lp(-1, compact ? 220 : 240);
+        chp.topMargin = dp(14);
         chartCard.addView(ovChart, chp);
+        addDots(chartCard, 10);
+        TextView hint = glassSub("اضغط على أي عمود لترى وقت مذاكرتك في ذلك اليوم.", compact ? 11 : 12, 60);
+        LinearLayout.LayoutParams hp = lp(-1, -2);
+        hp.topMargin = dp(12);
+        chartCard.addView(hint, hp);
 
         renderOverview();
     }
@@ -2830,6 +2859,7 @@ public class SettingsActivity extends Activity {
             else delta = "مثل الأمس";
         }
         ovTodayDelta.setText(delta);
+        ovTodayDelta.setTextColor(delta.startsWith("أكثر") ? c("#86EFAC") : white(62));
 
         java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("d MMMM", new java.util.Locale("ar", "EG"));
         ovWeekRange.setText(f.format(new java.util.Date(dayStarts[0])) + " – " + f.format(new java.util.Date(addDays(ws, 6))));
@@ -3312,43 +3342,27 @@ public class SettingsActivity extends Activity {
     private TextView restSummary;
 
     private void buildRestPage(LinearLayout page) {
-        loadFonts();
-        LinearLayout box = card(page);
-
-        LinearLayout head = horizontal();
-        head.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        head.setGravity(Gravity.CENTER_VERTICAL);
+        glassPagePadding(page);
+        LinearLayout box = timerCard(page);
+        LinearLayout head = timerTitle(box, "أيام الراحة", R.drawable.ic_rest_day, "#7A5CD6");
         restSwitch = focusSwitch(RestDays.isEnabled(this));
         head.addView(restSwitch);
-        head.addView(new View(this), new LinearLayout.LayoutParams(0, 0, 1));
-        TextView title = txt("أيام الراحة", compact ? 16 : 18, "#FFFFFF", true);
-        title.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-        head.addView(title);
-        ImageView icon = new ImageView(this);
-        icon.setImageResource(R.drawable.ic_rest_day);
-        icon.setColorFilter(c("#A88BFF"));
-        LinearLayout.LayoutParams ip = lp(24, 24);
-        ip.leftMargin = dp(8);
-        head.addView(icon, ip);
-        LinearLayout.LayoutParams hp = lp(-1, 38);
-        hp.bottomMargin = dp(4);
-        box.addView(head, hp);
 
-        TextView sub = txt("اختر أيام إجازتك من المذاكرة. لن يصلك فيها تذكير المذاكرة، ولن تظهر في الإحصائيات إلا إذا كان فيها جلسة.", compact ? 12 : 13, "#C4B8FF", false);
-        sub.setGravity(Gravity.RIGHT);
-        sub.setLineSpacing(dp(3), 1f);
-        box.addView(sub, lp(-1, -2));
+        TextView sub = glassSub("اختر أيام إجازتك من المذاكرة. لن يصلك فيها تذكير المذاكرة، ولن تظهر في الإحصائيات إلا إذا كان فيها جلسة.", compact ? 12 : 13, 62);
+        sub.setLineSpacing(dp(5), 1f);
+        LinearLayout.LayoutParams sbp = lp(-1, -2);
+        sbp.topMargin = dp(12);
+        box.addView(sub, sbp);
 
         restDaysRow = horizontal();
         restDaysRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         restDaysRow.setGravity(Gravity.CENTER);
         restCircles.clear();
-        int size = compact ? 36 : 40;
+        int size = compact ? 38 : 42;
         for (int i = 0; i < 7; i++) {
             final int js = RestDays.ORDER[i];
             final String name = RestDays.NAMES[i];
-            TextView cDay = txt(RestDays.LETTERS[i], compact ? 15 : 16, "#FFFFFF", false);
-            cDay.setTypeface(faceBold);
+            TextView cDay = mText(RestDays.LETTERS[i], compact ? 15 : 16, Color.WHITE, notoBold);
             cDay.setGravity(Gravity.CENTER);
             cDay.setIncludeFontPadding(false);
             cDay.setContentDescription(name);
@@ -3364,26 +3378,26 @@ public class SettingsActivity extends Activity {
                 return true;
             });
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, dp(size), 1);
-            cp.leftMargin = dp(3); cp.rightMargin = dp(3);
             FrameLayout cell = new FrameLayout(this);
             cell.addView(cDay, new FrameLayout.LayoutParams(dp(size), dp(size), Gravity.CENTER));
             restDaysRow.addView(cell, cp);
             restCircles.add(cDay);
         }
         LinearLayout.LayoutParams rp = lp(-1, -2);
-        rp.topMargin = dp(16);
+        rp.topMargin = dp(18);
         box.addView(restDaysRow, rp);
 
-        restSummary = txt("", compact ? 12 : 13, "#D0C9EC", false);
-        restSummary.setGravity(Gravity.CENTER);
+        addDots(box, 20);
+        restSummary = mText("", compact ? 12 : 13, Color.WHITE, notoBold);
+        restSummary.setGravity(Gravity.RIGHT);
+        restSummary.setTextDirection(View.TEXT_DIRECTION_RTL);
         LinearLayout.LayoutParams sp = lp(-1, -2);
         sp.topMargin = dp(14);
         box.addView(restSummary, sp);
 
-        TextView hint = txt("اضغط مطولًا على أي حرف لترى اسم اليوم كاملًا.", compact ? 11 : 12, "#9A93C4", false);
-        hint.setGravity(Gravity.CENTER);
+        TextView hint = glassSub("اضغط مطولًا على أي حرف لترى اسم اليوم كاملًا.", compact ? 11 : 11.5f, 55);
         LinearLayout.LayoutParams hlp = lp(-1, -2);
-        hlp.topMargin = dp(6);
+        hlp.topMargin = dp(8);
         box.addView(hint, hlp);
 
         restSwitch.setOnCheckedChangeListener((v, checked) -> saveRest(checked, RestDays.days(this)));
@@ -3418,10 +3432,10 @@ public class SettingsActivity extends Activity {
             boolean sel = days.contains((Integer) cDay.getTag());
             GradientDrawable g = new GradientDrawable();
             g.setShape(GradientDrawable.OVAL);
-            if (sel) { g.setColor(c("#5146D8")); g.setStroke(dp(2), c("#A88BFF")); }
-            else { g.setColor(Color.argb(30, 255, 255, 255)); g.setStroke(dp(1), Color.argb(55, 255, 255, 255)); }
+            if (sel) { g.setColors(new int[]{c("#6A5CFF"), c("#5B4EE0")}); g.setOrientation(GradientDrawable.Orientation.TL_BR); g.setStroke(dp(2), Color.WHITE); }
+            else { g.setColor(white(8)); g.setStroke(Math.max(1, dp(1) / 2 + 1), white(20)); }
             cDay.setBackground(g);
-            cDay.setTextColor(sel ? Color.WHITE : c("#D0C9EC"));
+            cDay.setTextColor(Color.WHITE);
         }
         StringBuilder names = new StringBuilder();
         for (int i = 0; i < 7; i++) if (days.contains(RestDays.ORDER[i])) { if (names.length() > 0) names.append("، "); names.append(RestDays.NAMES[i]); }

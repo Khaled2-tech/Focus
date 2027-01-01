@@ -22,12 +22,13 @@ public class FocusBarChart extends View {
     private boolean[] rest = new boolean[0];
     private boolean[] future = new boolean[0];
     private int today = -1;
-    private int selected = -1;
+    private int selected = -2;   // -2: not set yet → today is shown first
 
     private final Paint guide = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint bar = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint restBg = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint label = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint stub = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint tipBg = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint tipText = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint restText = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -38,12 +39,13 @@ public class FocusBarChart extends View {
     public FocusBarChart(Context c) {
         super(c);
         guide.setColor(Color.argb(15, 255, 255, 255));
+        stub.setColor(Color.argb(30, 255, 255, 255));
         guide.setStrokeWidth(dp(1));
         restBg.setColor(Color.argb(13, 255, 255, 255));
         label.setTextAlign(Paint.Align.CENTER);
         label.setTextSize(sp(11));
-        tipBg.setColor(Color.argb(205, 0, 0, 0));
-        tipText.setColor(Color.WHITE);
+        tipBg.setColor(Color.WHITE);
+        tipText.setColor(Color.parseColor("#3C2B77"));
         tipText.setTextAlign(Paint.Align.CENTER);
         tipText.setTextSize(sp(12));
         restText.setColor(Color.argb(115, 255, 255, 255));
@@ -62,6 +64,7 @@ public class FocusBarChart extends View {
 
     public void setData(float[] secs, String[] labels, boolean[] rest, boolean[] future, int today) {
         this.secs = secs; this.labels = labels; this.rest = rest; this.future = future; this.today = today;
+        if (selected == -2) selected = today;
         if (selected >= secs.length) selected = -1;
         invalidate();
     }
@@ -82,7 +85,7 @@ public class FocusBarChart extends View {
         float max = 1800;
         for (float s : secs) max = Math.max(max, s);
 
-        for (float p : new float[]{0f, 0.5f, 1f}) {
+        for (float p : new float[]{0f, 0.25f, 0.5f, 0.75f}) {
             float y = top + chartH * (1 - p);
             c.drawLine(0, y, w, y, guide);
         }
@@ -100,11 +103,19 @@ public class FocusBarChart extends View {
                 c.drawText("راحة", cx, top + chartH - dp(8), restText);
             }
             if (bh > 0) {
-                int topColor = i == selected ? Color.parseColor("#A39BFF") : Color.parseColor("#7C71F5");
-                bar.setShader(new LinearGradient(0, y, 0, y + bh, topColor, Color.parseColor("#5146D8"), Shader.TileMode.CLAMP));
+                boolean strong = selected >= 0 ? i == selected : i == today;
+                if (strong) {
+                    bar.setShader(new LinearGradient(0, y, 0, y + bh, Color.parseColor("#8B7CFF"), Color.parseColor("#5B4EE0"), Shader.TileMode.CLAMP));
+                } else {
+                    bar.setShader(null);
+                    bar.setColor(Color.argb(115, 139, 124, 255));
+                }
                 r.set(x, y, x + barW, y + bh);
-                float rad = Math.min(dp(6), barW / 2);
+                float rad = Math.min(dp(8), barW / 2);
                 c.drawRoundRect(r, rad, rad, bar);
+            } else if (!isRestOnly) {
+                r.set(x, top + chartH - dp(4), x + barW, top + chartH);
+                c.drawRoundRect(r, dp(2), dp(2), stub);
             }
             label.setColor(i == today ? Color.WHITE : Color.argb(140, 255, 255, 255));
             label.setFakeBoldText(i == today);
@@ -128,13 +139,7 @@ public class FocusBarChart extends View {
         float bottomY = Math.max(th + dp(2), barTop - dp(8));
         float left = Math.max(dp(2), Math.min(getWidth() - tw - dp(2), cx - tw / 2));
         r.set(left, bottomY - th, left + tw, bottomY);
-        c.drawRoundRect(r, dp(6), dp(6), tipBg);
-        arrow.reset();
-        arrow.moveTo(cx - dp(5), bottomY);
-        arrow.lineTo(cx + dp(5), bottomY);
-        arrow.lineTo(cx, bottomY + dp(5));
-        arrow.close();
-        c.drawPath(arrow, tipBg);
+        c.drawRoundRect(r, th / 2, th / 2, tipBg);
         Paint.FontMetrics fm = tipText.getFontMetrics();
         c.drawText(text, left + tw / 2, r.centerY() - (fm.ascent + fm.descent) / 2, tipText);
     }
