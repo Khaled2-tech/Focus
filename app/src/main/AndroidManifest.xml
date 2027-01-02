@@ -29,6 +29,15 @@
             android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
             android:exported="false" />
         <activity
+            android:name=".ReminderAlertActivity"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:screenOrientation="portrait"
+            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
+            android:exported="false" />
+        <activity
             android:name=".MainActivity"
             android:screenOrientation="portrait"
             android:exported="true">

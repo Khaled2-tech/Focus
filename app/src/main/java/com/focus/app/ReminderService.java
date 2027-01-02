@@ -28,6 +28,8 @@ public class ReminderService extends Service {
     public static final String ACTION_STOP_SOUND = "com.focus.app.REMINDER_STOP_SOUND";
     public static final String ACTION_START_STUDY = "com.focus.app.REMINDER_START_STUDY";
     public static final String ACTION_DISMISS = "com.focus.app.REMINDER_DISMISS";
+    /** Sent when ringing ends so the full-screen reminder closes itself. */
+    public static final String ACTION_RING_ENDED = "com.focus.app.REMINDER_RING_ENDED";
     private static final String CHANNEL = "focus_reminder";
     static final int NOTIF_ID = 40;
     private static final long RING_MS = 3 * 60 * 1000L;
@@ -67,8 +69,10 @@ public class ReminderService extends Service {
             cancelNotification();
             stopSelf();
         } else {
-            startForeground(NOTIF_ID, build(true));
-            if (studying()) {
+            boolean busy = studying();
+            // No full-screen reminder when already studying
+            startForeground(NOTIF_ID, build(!busy));
+            if (busy) {
                 // Already studying at reminder time: no ringing, the card just goes away
                 cancelNotification();
                 stopSelf();
@@ -115,6 +119,12 @@ public class ReminderService extends Service {
         if (Build.VERSION.SDK_INT >= 17) { b.setShowWhen(true); b.setWhen(System.currentTimeMillis()); }
         b.setPriority(Notification.PRIORITY_HIGH);
         // Same place as "متابعة" in the session notification
+        if (ringing) {
+            // Full-screen reminder over the lock screen (same as the session alert)
+            Intent full = new Intent(this, ReminderAlertActivity.class);
+            full.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            b.setFullScreenIntent(PendingIntent.getActivity(this, 7314, full, f), true);
+        }
         if (ringing) b.addAction(R.drawable.ic_volume_off, "أوقف الصوت", servicePi(ACTION_STOP_SOUND, 7311));
         b.addAction(R.drawable.ic_play, "بدء جلسة مذاكرة", servicePi(ACTION_START_STUDY, 7312));
         return b.build();
@@ -177,6 +187,7 @@ public class ReminderService extends Service {
     /** Sound off (button or after 3 minutes): keep a quiet card with "بدء جلسة مذاكرة". */
     private void finishRinging() {
         stopSound();
+        closeAlertScreen();
         try { stopForeground(true); } catch (Exception ignored) {}
         try {
             NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
@@ -185,7 +196,12 @@ public class ReminderService extends Service {
         stopSelf();
     }
 
+    private void closeAlertScreen() {
+        try { sendBroadcast(new Intent(ACTION_RING_ENDED).setPackage(getPackageName())); } catch (Exception ignored) {}
+    }
+
     private void cancelNotification() {
+        closeAlertScreen();
         try { stopForeground(true); } catch (Exception ignored) {}
         try {
             NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
