@@ -105,6 +105,8 @@ public class FocusMdnsHelper {
                 while (running) {
                     DatagramPacket packet = new DatagramPacket(buffer, buffer.length);
                     responderSocket.receive(packet);
+                    // Answers from other devices (QR bit set) are skipped without any work
+                    if (packet.getLength() < 12 || (packet.getData()[2] & 0x80) != 0) continue;
 
                     String payload = new String(packet.getData(), 0, packet.getLength()).toLowerCase();
                     if (payload.contains("focus") && payload.contains("local")) {

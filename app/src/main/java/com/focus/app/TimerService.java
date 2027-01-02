@@ -109,7 +109,8 @@ public class TimerService extends Service {
                 long elapsed = Math.max(0, now - startAt);
                 updateTimerNotification(formatFreeTime(elapsed), true);
                 broadcastWebState();
-                handler.postDelayed(this, 1000 - (elapsed % 1000) + 5);
+                long step = screenOff ? 60000L : 1000L;   // screen off: refresh once a minute
+                handler.postDelayed(this, step - (elapsed % step) + 5);
                 return;
             }
             long left = prefs.getLong("end_at", 0L) - System.currentTimeMillis();
@@ -120,8 +121,10 @@ public class TimerService extends Service {
             }
             updateTimerNotification(clock(left), true);
             broadcastWebState();
-            long toNext = left % 1000;
-            handler.postDelayed(this, (toNext == 0 ? 1000 : toNext) + 5);
+            // Screen off: refresh once a minute (still wakes exactly at the end of the session)
+            long step = screenOff ? 60000L : 1000L;
+            long toNext = left % step;
+            handler.postDelayed(this, (toNext == 0 ? step : toNext) + 5);
         }
     };
 
@@ -135,6 +138,42 @@ public class TimerService extends Service {
         if (pm != null) wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "focus:timer");
         registerWifiWatcher();
         applyWifiState();
+        registerScreenWatcher();
+    }
+
+    // ---------- Screen off: the notification is refreshed once a minute instead of every second ----------
+    private volatile boolean screenOff = false;
+    private BroadcastReceiver screenReceiver;
+
+    private void registerScreenWatcher() {
+        try {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            if (pm != null) screenOff = !pm.isInteractive();
+            screenReceiver = new BroadcastReceiver() {
+                @Override public void onReceive(Context c, Intent i) {
+                    String a = i != null ? i.getAction() : null;
+                    if (Intent.ACTION_SCREEN_OFF.equals(a)) {
+                        screenOff = true;   // the next tick already waits up to a minute
+                    } else if (Intent.ACTION_SCREEN_ON.equals(a)) {
+                        screenOff = false;
+                        // Show the right time at once, then back to every second
+                        if (prefs != null && prefs.getBoolean("running", false)) {
+                            handler.removeCallbacks(tick);
+                            handler.post(tick);
+                        }
+                    }
+                }
+            };
+            IntentFilter f = new IntentFilter();
+            f.addAction(Intent.ACTION_SCREEN_OFF);
+            f.addAction(Intent.ACTION_SCREEN_ON);
+            registerReceiver(screenReceiver, f);
+        } catch (Exception ignored) {}
+    }
+
+    private void unregisterScreenWatcher() {
+        try { if (screenReceiver != null) unregisterReceiver(screenReceiver); } catch (Exception ignored) {}
+        screenReceiver = null;
     }
 
     // ---------- WebSocket only while Wi-Fi (or the phone's hotspot) is on ----------
@@ -1253,6 +1292,7 @@ public class TimerService extends Service {
         } catch (Exception ignored) {}
         releaseWake();
         unregisterWifiWatcher();
+        unregisterScreenWatcher();
         stopWebServer();
         super.onDestroy();
     }
@@ -1305,6 +1345,7 @@ public class TimerService extends Service {
 
     private void broadcastWebState() {
         if (webServer == null || prefs == null) return;
+        if (FocusWebServer.getConnectedCount() == 0) return;   // no tab open: nothing to send
         try {
             boolean isFree = "free".equals(prefs.getString("timer_mode", "pomodoro"));
             boolean isRunning = prefs.getBoolean("running", false);

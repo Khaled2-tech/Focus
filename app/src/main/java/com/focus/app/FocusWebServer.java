@@ -49,7 +49,7 @@ public class FocusWebServer extends NanoWSD {
         this.context = context.getApplicationContext();
         this.listener = listener;
         prefs().registerOnSharedPreferenceChangeListener(prefsListener);
-        mainHandler.postDelayed(keepAlive, 4000);
+        // PING runs only while a tab is connected (see addSocket / removeSocket)
     }
 
     private SharedPreferences prefs() { return context.getSharedPreferences("focus_prefs", Context.MODE_PRIVATE); }
@@ -67,6 +67,7 @@ public class FocusWebServer extends NanoWSD {
     /* ---------- keep the link open (a quiet socket must not look dead) ---------- */
     private final Runnable keepAlive = new Runnable() {
         @Override public void run() {
+            if (activeSockets.isEmpty()) return;
             sendToAll(simpleMsg("PING", new JSONObject()));
             mainHandler.postDelayed(this, 4000);
         }
@@ -85,7 +86,7 @@ public class FocusWebServer extends NanoWSD {
 
     /** All frames leave from one background thread, in order (never from the main thread). */
     private void sendToAll(String str) {
-        if (str == null) return;
+        if (str == null || activeSockets.isEmpty()) return;
         sendExecutor.execute(() -> {
             for (FocusSocket s : activeSockets) {
                 if (s.isOpen()) {
@@ -318,8 +319,13 @@ public class FocusWebServer extends NanoWSD {
     public static void setServerUp(boolean up) { serverUp = up; if (!up) { connectedCount = 0; deviceCount = 0; } }
 
     void addSocket(FocusSocket socket) {
+        boolean first = activeSockets.isEmpty();
         activeSockets.add(socket);
         recount();
+        if (first) {
+            mainHandler.removeCallbacks(keepAlive);
+            mainHandler.postDelayed(keepAlive, 4000);
+        }
         if (listener != null) {
             JSONObject state = listener.onRequestSyncState();
             if (state != null) {
@@ -351,7 +357,7 @@ public class FocusWebServer extends NanoWSD {
 
     /** Pushes newly finished sessions to every open page. */
     public void broadcastSessions(JSONArray added) {
-        if (added == null || added.length() == 0) return;
+        if (added == null || added.length() == 0 || activeSockets.isEmpty()) return;
         sendExecutor.execute(() -> {
             try {
                 JSONObject payload = new JSONObject();
@@ -375,9 +381,12 @@ public class FocusWebServer extends NanoWSD {
     void removeSocket(FocusSocket socket) {
         activeSockets.remove(socket);
         recount();
+        // No tab left: stop the PING loop, the server just waits quietly for the next tab
+        if (activeSockets.isEmpty()) mainHandler.removeCallbacks(keepAlive);
     }
 
     public void broadcastState(String mode, String phase, long remainingSeconds, long totalSeconds, boolean isRunning) {
+        if (activeSockets.isEmpty()) return;
         try {
             JSONObject payload = new JSONObject();
             payload.put("mode", mode);
