@@ -316,6 +316,15 @@ public class FocusWebServer extends NanoWSD {
     private static volatile boolean wifiOff = false;
     public static boolean isWifiOff() { return wifiOff; }
     public static void setWifiOff(boolean off) { wifiOff = off; }
+    /** The user's on / off switch on the "الاتصال بالموقع" page (on by default). */
+    public static final String PREF_ENABLED = "web_connection_enabled";
+    private static volatile boolean disabled = false;
+    public static void setDisabled(boolean off) { disabled = off; }
+    public static boolean isEnabled(Context c) {
+        try {
+            return c.getSharedPreferences("focus_prefs", Context.MODE_PRIVATE).getBoolean(PREF_ENABLED, true);
+        } catch (Exception e) { return !disabled; }
+    }
     public static void setServerUp(boolean up) { serverUp = up; if (!up) { connectedCount = 0; deviceCount = 0; } }
 
     void addSocket(FocusSocket socket) {

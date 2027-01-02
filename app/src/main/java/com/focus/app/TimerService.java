@@ -212,11 +212,13 @@ public class TimerService extends Service {
 
     private void applyWifiState() {
         boolean on = isLocalNetworkOn();
+        boolean enabled = FocusWebServer.isEnabled(this);   // the switch on the connection page
         FocusWebServer.setWifiOff(!on);
-        if (on) {
+        FocusWebServer.setDisabled(!enabled);
+        if (on && enabled) {
             if (webServer == null) startWebServer();
         } else if (webServer != null) {
-            Log.i("TimerService", "Wi-Fi off: stopping Focus WebServer");
+            Log.i("TimerService", enabled ? "Wi-Fi off: stopping Focus WebServer" : "Link turned off: stopping Focus WebServer");
             stopWebServer();
         }
     }

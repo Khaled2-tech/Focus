@@ -951,6 +951,9 @@ public class SettingsActivity extends Activity {
         glassPagePadding(page);
         LinearLayout box = timerCard(page);
         LinearLayout head = timerTitle(box, "الاتصال بالموقع", R.drawable.ic_wifi, "#2E9B57");
+        // On / off for the whole link with the website (off = the server stops completely)
+        final Switch siteSwitch = focusSwitch(FocusWebServer.isEnabled(this));
+        head.addView(siteSwitch);
 
         siteStatePill = horizontal();
         siteStatePill.setGravity(Gravity.CENTER_VERTICAL);
@@ -963,7 +966,20 @@ public class SettingsActivity extends Activity {
         LinearLayout.LayoutParams stp = new LinearLayout.LayoutParams(-2, -2);
         stp.rightMargin = dp(7);
         siteStatePill.addView(siteStateText, stp);
-        head.addView(siteStatePill, new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout pillRow = horizontal();
+        pillRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        pillRow.setGravity(Gravity.CENTER_VERTICAL);
+        pillRow.addView(siteStatePill, new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams prp = lp(-1, -2);
+        prp.topMargin = dp(10);
+        box.addView(pillRow, prp);
+
+        // Everything below the status is hidden while the link is off
+        final LinearLayout outerBox = box;
+        box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        outerBox.addView(box, lp(-1, -2));
+        siteBody = box;
 
         addDots(box, 16);
         TextView label = mText("عنوان الموقع", compact ? 14 : 15, Color.WHITE, notoBold);
@@ -1020,8 +1036,25 @@ public class SettingsActivity extends Activity {
             siteHandler.postDelayed(this::updateSiteConnectionState, 1500);
         });
 
+        siteSwitch.setOnCheckedChangeListener((v, checked) -> {
+            prefs.edit().putBoolean(FocusWebServer.PREF_ENABLED, checked).apply();
+            FocusWebServer.setDisabled(!checked);
+            // Off: stop the server only if it is running. On: start it (same as the restart button).
+            if (checked || FocusWebServer.isServerUp()) {
+                try {
+                    Intent i = new Intent(this, TimerService.class);
+                    i.setAction(TimerService.ACTION_RESTART_WEB_SERVER);
+                    if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
+                } catch (Exception ignored) {}
+            }
+            updateSiteConnectionState();
+            refreshMenuSite();
+            siteHandler.postDelayed(this::updateSiteConnectionState, 1500);
+        });
+
         updateSiteConnectionState();
     }
+    private LinearLayout siteBody;
 
     private static final int REQ_REMINDER_SOUND = 204;
     private TextView reminderRestNote;
@@ -1396,8 +1429,13 @@ public class SettingsActivity extends Activity {
         if (siteStateText == null) return;
         int n = FocusWebServer.getConnectedCount();
         boolean up = FocusWebServer.isServerUp();
+        boolean enabled = FocusWebServer.isEnabled(this);
+        if (siteBody != null) siteBody.setVisibility(enabled ? View.VISIBLE : View.GONE);
         int dot;
-        if (n > 0) {
+        if (!enabled) {
+            siteStateText.setText("الاتصال بالموقع متوقف");
+            dot = Color.parseColor("#9CA3AF");
+        } else if (n > 0) {
             siteStateText.setText(connectedLabel());
             dot = Color.parseColor("#4ADE80");
         } else if (up) {
@@ -2643,7 +2681,8 @@ public class SettingsActivity extends Activity {
     private void refreshMenuSite() {
         if (menuSiteSub == null) return;
         String s;
-        if (FocusWebServer.getConnectedCount() > 0) s = "● " + connectedLabel();
+        if (!FocusWebServer.isEnabled(this)) s = "متوقف";
+        else if (FocusWebServer.getConnectedCount() > 0) s = "● " + connectedLabel();
         else if (FocusWebServer.isServerUp()) s = "Focus.Local · بانتظار الموقع";
         else s = "متوقف · يحتاج Wi‑Fi أو نقطة اتصال";
         menuSiteSub.setText(s);
