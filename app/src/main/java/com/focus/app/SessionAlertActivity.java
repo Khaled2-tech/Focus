@@ -59,8 +59,8 @@ public class SessionAlertActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 21) {
             Window w = getWindow();
             w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-            w.setStatusBarColor(Color.parseColor("#0B0817"));
-            w.setNavigationBarColor(Color.parseColor("#0B0817"));
+            w.setStatusBarColor(Color.parseColor("#5A3FA0"));
+            w.setNavigationBarColor(Color.parseColor("#1B1838"));
         }
 
         endedPhase = getIntent().getIntExtra("ended_phase", 0);
@@ -87,245 +87,263 @@ public class SessionAlertActivity extends Activity {
         catch (Exception e) { return fallback; }
     }
 
+    private GradientDrawable rounded(int color, float radiusDp, int strokeColor) {
+        GradientDrawable d = new GradientDrawable();
+        d.setCornerRadius(dp(radiusDp));
+        d.setColor(color);
+        if (strokeColor != 0) d.setStroke(dp(1), strokeColor);
+        return d;
+    }
+
+    private LinearLayout chip(String label, String value, Typeface labelFont, Typeface valueFont) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.HORIZONTAL);
+        c.setGravity(Gravity.CENTER_VERTICAL);
+        c.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        c.setPadding(dp(13), dp(7), dp(13), dp(7));
+        c.setBackground(rounded(Color.argb(20, 255, 255, 255), 14, Color.argb(36, 255, 255, 255)));
+        TextView l = new TextView(this);
+        l.setText(label);
+        l.setTextColor(Color.argb(218, 255, 255, 255));
+        l.setTextSize(13);
+        l.setTypeface(labelFont);
+        c.addView(l, new LinearLayout.LayoutParams(-2, -2));
+        TextView v = new TextView(this);
+        v.setText(value);
+        v.setTextColor(Color.WHITE);
+        v.setTextSize(13);
+        v.setTypeface(valueFont);
+        v.setTextDirection(View.TEXT_DIRECTION_LTR);
+        LinearLayout.LayoutParams vLp = new LinearLayout.LayoutParams(-2, -2);
+        vLp.setMarginStart(dp(6));
+        c.addView(v, vLp);
+        return c;
+    }
+
     private void buildUi() {
-        Typeface jakartaBold = loadFont("Archivo-ExtraBold.ttf", Typeface.DEFAULT_BOLD);
-        Typeface cairoBold = loadFont("Tajawal-Bold.ttf", Typeface.DEFAULT_BOLD);
-        Typeface cairoMedium = loadFont("Tajawal-Medium.ttf", Typeface.DEFAULT);
+        Typeface archivoBold = loadFont("Archivo-ExtraBold.ttf", Typeface.DEFAULT_BOLD);
+        Typeface archivoSemi = loadFont("Archivo-SemiBold.ttf", Typeface.DEFAULT_BOLD);
+        Typeface tajawalBold = loadFont("Tajawal-Bold.ttf", Typeface.DEFAULT_BOLD);
+        Typeface tajawalMedium = loadFont("Tajawal-Medium.ttf", Typeface.DEFAULT);
 
+        // Same drawn purple gradient as the timeline screen (no images, no blur)
         FrameLayout root = new FrameLayout(this);
-        GradientDrawable bgGradient = new GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[]{ Color.parseColor("#0B0818"), Color.parseColor("#140F27") }
-        );
-        root.setBackground(bgGradient);
+        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{
+                Color.parseColor("#5A3FA0"), Color.parseColor("#3D2C7E"),
+                Color.parseColor("#2A2060"), Color.parseColor("#1B1838") }));
 
-        // Center ambient background glow
-        View ambientGlow = new View(this);
-        GradientDrawable glowDrawable = new GradientDrawable();
-        glowDrawable.setShape(GradientDrawable.OVAL);
-        glowDrawable.setColor(Color.argb(45, 110, 75, 230));
-        ambientGlow.setBackground(glowDrawable);
-        FrameLayout.LayoutParams glowLp = new FrameLayout.LayoutParams(dp(320), dp(320));
-        glowLp.gravity = Gravity.CENTER;
-        root.addView(ambientGlow, glowLp);
+        View glow = new View(this);
+        GradientDrawable glowD = new GradientDrawable();
+        glowD.setShape(GradientDrawable.OVAL);
+        glowD.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        glowD.setGradientRadius(dp(210));
+        glowD.setColors(new int[]{ Color.argb(95, 130, 100, 230), Color.argb(0, 130, 100, 230) });
+        glow.setBackground(glowD);
+        FrameLayout.LayoutParams glowLp = new FrameLayout.LayoutParams(dp(420), dp(420));
+        glowLp.gravity = Gravity.CENTER_HORIZONTAL;
+        glowLp.topMargin = dp(150);
+        root.addView(glow, glowLp);
 
-        // Main scrollable content (shorter, no scrollbar)
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         scroll.setVerticalScrollBarEnabled(false);
-        scroll.setScrollBarSize(0);
 
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setGravity(Gravity.CENTER_HORIZONTAL);
-        content.setPadding(dp(20), dp(20), dp(20), dp(16));
+        content.setPadding(dp(20), dp(28), dp(20), dp(22));
 
-        // Top Logo + Focus title
+        // Lock-screen clock and date (updates once a minute)
+        android.widget.TextClock clock = new android.widget.TextClock(this);
+        clock.setFormat12Hour("h:mm");
+        clock.setFormat24Hour("H:mm");
+        clock.setTextColor(Color.WHITE);
+        clock.setTextSize(58);
+        clock.setTypeface(archivoBold);
+        clock.setIncludeFontPadding(false);
+        clock.setTextDirection(View.TEXT_DIRECTION_LTR);
+        content.addView(clock, new LinearLayout.LayoutParams(-2, -2));
+
+        android.widget.TextClock date = new android.widget.TextClock(this);
+        date.setFormat12Hour("EEEE، d MMMM");
+        date.setFormat24Hour("EEEE، d MMMM");
+        date.setTextColor(Color.argb(180, 255, 255, 255));
+        date.setTextSize(15);
+        date.setTypeface(tajawalMedium);
+        LinearLayout.LayoutParams dateLp = new LinearLayout.LayoutParams(-2, -2);
+        dateLp.topMargin = dp(6);
+        content.addView(date, dateLp);
+
         ImageView logoView = new ImageView(this);
         logoView.setImageResource(R.drawable.ic_focus_logo);
         logoView.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        logoView.setColorFilter(null);
-        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(44), dp(44));
+        logoLp.topMargin = dp(26);
         content.addView(logoView, logoLp);
 
         TextView focusTitle = new TextView(this);
         focusTitle.setText("Focus");
         focusTitle.setTextColor(Color.WHITE);
         focusTitle.setTextSize(20);
-        focusTitle.setTypeface(jakartaBold);
-        if (Build.VERSION.SDK_INT >= 21) focusTitle.setLetterSpacing(0.04f);
-        focusTitle.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(-2, -2);
-        titleLp.topMargin = dp(4);
-        titleLp.bottomMargin = dp(14);
-        content.addView(focusTitle, titleLp);
+        focusTitle.setTypeface(archivoBold);
+        focusTitle.setLetterSpacing(0.05f);
+        LinearLayout.LayoutParams ftLp = new LinearLayout.LayoutParams(-2, -2);
+        ftLp.topMargin = dp(4);
+        content.addView(focusTitle, ftLp);
 
-        // Glassmorphic Card (shorter and compact)
+        // Glass card
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER_HORIZONTAL);
-        card.setPadding(dp(20), dp(18), dp(20), dp(18));
-
-        GradientDrawable cardBg = new GradientDrawable();
-        cardBg.setShape(GradientDrawable.RECTANGLE);
-        cardBg.setCornerRadius(dp(28));
-        cardBg.setColor(Color.argb(210, 29, 22, 58)); // Glass effect
-        cardBg.setStroke(dp(1.5f), Color.argb(120, 142, 117, 232)); // Subtle purple border glow
+        card.setPadding(dp(22), dp(30), dp(22), dp(22));
+        GradientDrawable cardBg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{ Color.argb(41, 255, 255, 255), Color.argb(15, 255, 255, 255) });
+        cardBg.setCornerRadius(dp(32));
+        cardBg.setStroke(dp(1), Color.argb(46, 255, 255, 255));
         card.setBackground(cardBg);
 
-        if (endedPhase == 0) {
-            // Study Session completed: Checkmark circle
-            FrameLayout checkCircle = new FrameLayout(this);
-            GradientDrawable checkBg = new GradientDrawable();
-            checkBg.setShape(GradientDrawable.OVAL);
-            checkBg.setColor(Color.parseColor("#4B34A2"));
-            checkBg.setStroke(dp(2), Color.parseColor("#8C70E6"));
-            checkCircle.setBackground(checkBg);
+        // Check tile with two soft rings
+        FrameLayout tile = new FrameLayout(this);
+        View ring2 = new View(this);
+        ring2.setBackground(rounded(Color.TRANSPARENT, 36, Color.argb(38, 139, 124, 255)));
+        tile.addView(ring2, new FrameLayout.LayoutParams(dp(116), dp(116), Gravity.CENTER));
+        View ring1 = new View(this);
+        ring1.setBackground(rounded(Color.TRANSPARENT, 30, Color.argb(90, 139, 124, 255)));
+        tile.addView(ring1, new FrameLayout.LayoutParams(dp(96), dp(96), Gravity.CENTER));
+        FrameLayout square = new FrameLayout(this);
+        GradientDrawable sq = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{ Color.parseColor("#8B7CFF"), Color.parseColor("#5B4EE0") });
+        sq.setCornerRadius(dp(24));
+        square.setBackground(sq);
+        ImageView check = new ImageView(this);
+        check.setImageResource(R.drawable.ic_check_white);
+        square.addView(check, new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER));
+        tile.addView(square, new FrameLayout.LayoutParams(dp(76), dp(76), Gravity.CENTER));
+        LinearLayout.LayoutParams tileLp = new LinearLayout.LayoutParams(dp(116), dp(116));
+        tileLp.bottomMargin = dp(8);
+        card.addView(tile, tileLp);
 
-            ImageView checkIcon = new ImageView(this);
-            checkIcon.setImageResource(R.drawable.ic_check_white);
-            FrameLayout.LayoutParams cLp = new FrameLayout.LayoutParams(dp(26), dp(26));
-            cLp.gravity = Gravity.CENTER;
-            checkCircle.addView(checkIcon, cLp);
+        TextView mainTitle = new TextView(this);
+        mainTitle.setText("انتهى الوقت");
+        mainTitle.setTextColor(Color.WHITE);
+        mainTitle.setTextSize(27);
+        mainTitle.setTypeface(tajawalBold);
+        mainTitle.setGravity(Gravity.CENTER);
+        card.addView(mainTitle, new LinearLayout.LayoutParams(-2, -2));
 
-            LinearLayout.LayoutParams checkLp = new LinearLayout.LayoutParams(dp(54), dp(54));
-            checkLp.bottomMargin = dp(10);
-            card.addView(checkCircle, checkLp);
+        TextView subTitle = new TextView(this);
+        subTitle.setText(endedPhase == 0
+                ? "أحسنت! لقد ركزت على ما يهمك."
+                : "انتهت الاستراحة، عد إلى المذاكرة الآن!");
+        subTitle.setTextColor(Color.argb(184, 255, 255, 255));
+        subTitle.setTextSize(15);
+        subTitle.setTypeface(tajawalMedium);
+        subTitle.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(-2, -2);
+        subLp.topMargin = dp(6);
+        card.addView(subTitle, subLp);
 
-            // Title: انتهى الوقت
-            TextView mainTitle = new TextView(this);
-            mainTitle.setText("انتهى الوقت");
-            mainTitle.setTextColor(Color.WHITE);
-            mainTitle.setTextSize(24);
-            mainTitle.setTypeface(cairoBold);
-            mainTitle.setGravity(Gravity.CENTER);
-            card.addView(mainTitle, new LinearLayout.LayoutParams(-2, -2));
-
-            // Subtitle: أحسنت! لقد ركزت على ما يهمك.
-            TextView subTitle = new TextView(this);
-            subTitle.setText("أحسنت! لقد ركزت على ما يهمك.");
-            subTitle.setTextColor(Color.parseColor("#C3BCDE"));
-            subTitle.setTextSize(14);
-            subTitle.setTypeface(cairoMedium);
-            subTitle.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(-2, -2);
-            subLp.topMargin = dp(4);
-            subLp.bottomMargin = dp(16);
-            card.addView(subTitle, subLp);
-        } else {
-            // Break completed: انتهت الاستراحه!
-            TextView mainTitle = new TextView(this);
-            mainTitle.setText("انتهت الاستراحه!");
-            mainTitle.setTextColor(Color.WHITE);
-            mainTitle.setTextSize(24);
-            mainTitle.setTypeface(cairoBold);
-            mainTitle.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(-2, -2);
-            tLp.topMargin = dp(6);
-            card.addView(mainTitle, tLp);
-
-            // Subtitle: انتهت الاستراحه، وقت المذاكرة!
-            TextView subTitle = new TextView(this);
-            subTitle.setText("انتهت الاستراحه، وقت المذاكرة!");
-            subTitle.setTextColor(Color.parseColor("#C3BCDE"));
-            subTitle.setTextSize(14);
-            subTitle.setTypeface(cairoMedium);
-            subTitle.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(-2, -2);
-            subLp.topMargin = dp(4);
-            subLp.bottomMargin = dp(18);
-            card.addView(subTitle, subLp);
+        // Chips: ended session + its place in the cycle (study only)
+        long secs = getIntent().getLongExtra("ended_seconds", 0L);
+        String label = endedPhase == 0 ? "⚡ جلسة مذاكرة" : endedPhase == 1 ? "☕️ استراحة قصيرة" : "🛏️ استراحة طويلة";
+        LinearLayout chips = new LinearLayout(this);
+        chips.setOrientation(LinearLayout.HORIZONTAL);
+        chips.setGravity(Gravity.CENTER);
+        chips.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        String dur = secs > 0 ? String.format(java.util.Locale.US, "%02d:%02d", secs / 60, secs % 60) : "";
+        chips.addView(chip(label, dur, tajawalMedium, archivoSemi), new LinearLayout.LayoutParams(-2, -2));
+        int cycleLen = getIntent().getIntExtra("cycle_len", 0);
+        int cyclePos = getIntent().getIntExtra("cycle_pos", 0);
+        if (endedPhase == 0 && cycleLen > 0 && cyclePos > 0) {
+            LinearLayout.LayoutParams c2 = new LinearLayout.LayoutParams(-2, -2);
+            c2.setMarginStart(dp(10));
+            chips.addView(chip("الجلسة", cyclePos + " / " + cycleLen, tajawalMedium, archivoSemi), c2);
         }
+        LinearLayout.LayoutParams chipsLp = new LinearLayout.LayoutParams(-2, -2);
+        chipsLp.topMargin = dp(18);
+        card.addView(chips, chipsLp);
 
-        // Button 1: وقت إضافي (with clock icon)
+        // Dotted divider
+        View dots = new View(this);
+        GradientDrawable dl = new GradientDrawable();
+        dl.setShape(GradientDrawable.LINE);
+        dl.setStroke(dp(1.5f), Color.argb(56, 255, 255, 255), dp(2), dp(3));
+        dots.setBackground(dl);
+        dots.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+        LinearLayout.LayoutParams dotsLp = new LinearLayout.LayoutParams(-1, dp(4));
+        dotsLp.topMargin = dp(20);
+        dotsLp.bottomMargin = dp(18);
+        card.addView(dots, dotsLp);
+
+        // Primary: وقت إضافي
         LinearLayout btnExtra = new LinearLayout(this);
         btnExtra.setOrientation(LinearLayout.HORIZONTAL);
         btnExtra.setGravity(Gravity.CENTER);
         btnExtra.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        GradientDrawable btnExtraBg = new GradientDrawable(
-            GradientDrawable.Orientation.LEFT_RIGHT,
-            new int[]{ Color.parseColor("#6A45F8"), Color.parseColor("#4D36D6") }
-        );
-        btnExtraBg.setCornerRadius(dp(22));
-        btnExtra.setBackground(btnExtraBg);
-
-        ImageView clockIcon = new ImageView(this);
-        clockIcon.setImageResource(R.drawable.ic_clock_white);
-        LinearLayout.LayoutParams clockLp = new LinearLayout.LayoutParams(dp(18), dp(18));
-        clockLp.setMargins(0, 0, dp(8), 0);
-        btnExtra.addView(clockIcon, clockLp);
-
+        GradientDrawable exBg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{ Color.parseColor("#8B7CFF"), Color.parseColor("#5B4EE0") });
+        exBg.setCornerRadius(dp(18));
+        btnExtra.setBackground(exBg);
+        ImageView plus = new ImageView(this);
+        plus.setImageResource(R.drawable.ic_plus);
+        LinearLayout.LayoutParams plusLp = new LinearLayout.LayoutParams(dp(20), dp(20));
+        plusLp.setMarginEnd(dp(10));
+        btnExtra.addView(plus, plusLp);
         TextView extraText = new TextView(this);
         extraText.setText("وقت إضافي");
         extraText.setTextColor(Color.WHITE);
-        extraText.setTextSize(15);
-        extraText.setTypeface(cairoBold);
+        extraText.setTextSize(17);
+        extraText.setTypeface(tajawalBold);
         btnExtra.addView(extraText, new LinearLayout.LayoutParams(-2, -2));
-
-        LinearLayout.LayoutParams btnExtraLp = new LinearLayout.LayoutParams(-1, dp(44));
-        btnExtraLp.bottomMargin = dp(10);
-        card.addView(btnExtra, btnExtraLp);
-
+        card.addView(btnExtra, new LinearLayout.LayoutParams(-1, dp(54)));
         btnExtra.setOnClickListener(v -> onExtraTimeClicked());
 
-        // Button 2: إيقاف
+        // Secondary: إيقاف
         LinearLayout btnStop = new LinearLayout(this);
         btnStop.setOrientation(LinearLayout.HORIZONTAL);
         btnStop.setGravity(Gravity.CENTER);
-        GradientDrawable btnStopBg = new GradientDrawable(
-            GradientDrawable.Orientation.LEFT_RIGHT,
-            new int[]{ Color.parseColor("#573BD3"), Color.parseColor("#3F26A8") }
-        );
-        btnStopBg.setCornerRadius(dp(22));
-        btnStop.setBackground(btnStopBg);
-
+        btnStop.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        btnStop.setBackground(rounded(Color.argb(20, 255, 255, 255), 18, Color.argb(51, 255, 255, 255)));
+        View stopSq = new View(this);
+        stopSq.setBackground(rounded(Color.WHITE, 2.5f, 0));
+        LinearLayout.LayoutParams sqLp = new LinearLayout.LayoutParams(dp(12), dp(12));
+        sqLp.setMarginEnd(dp(12));
+        btnStop.addView(stopSq, sqLp);
         TextView stopText = new TextView(this);
         stopText.setText("إيقاف");
         stopText.setTextColor(Color.WHITE);
-        stopText.setTextSize(15);
-        stopText.setTypeface(cairoBold);
+        stopText.setTextSize(17);
+        stopText.setTypeface(tajawalBold);
         btnStop.addView(stopText, new LinearLayout.LayoutParams(-2, -2));
-
-        LinearLayout.LayoutParams btnStopLp = new LinearLayout.LayoutParams(-1, dp(44));
-        card.addView(btnStop, btnStopLp);
-
+        LinearLayout.LayoutParams stopLp = new LinearLayout.LayoutParams(-1, dp(54));
+        stopLp.topMargin = dp(12);
+        card.addView(btnStop, stopLp);
         btnStop.setOnClickListener(v -> onStopAlertClicked());
 
         LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(-1, -2);
-        cardLp.weight = 1f;
+        cardLp.topMargin = dp(22);
         content.addView(card, cardLp);
 
-        // Bottom tagline: FOCUS TODAY / A BETTER TOMORROW
-        LinearLayout bottomLayout = new LinearLayout(this);
-        bottomLayout.setOrientation(LinearLayout.VERTICAL);
-        bottomLayout.setGravity(Gravity.CENTER_HORIZONTAL);
+        View spacer = new View(this);
+        LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(1, 0);
+        spLp.weight = 1f;
+        content.addView(spacer, spLp);
 
-        TextView b1 = new TextView(this);
-        b1.setText("FOCUS TODAY");
-        b1.setTextColor(Color.parseColor("#6C6287"));
-        b1.setTextSize(11);
-        b1.setTypeface(jakartaBold);
-        if (Build.VERSION.SDK_INT >= 21) b1.setLetterSpacing(0.2f);
-        bottomLayout.addView(b1, new LinearLayout.LayoutParams(-2, -2));
-
-        TextView b2 = new TextView(this);
-        b2.setText("A BETTER TOMORROW");
-        b2.setTextColor(Color.parseColor("#564D70"));
-        b2.setTextSize(11);
-        b2.setTypeface(jakartaBold);
-        if (Build.VERSION.SDK_INT >= 21) b2.setLetterSpacing(0.2f);
-        bottomLayout.addView(b2, new LinearLayout.LayoutParams(-2, -2));
-
-        LinearLayout.LayoutParams bottomLp = new LinearLayout.LayoutParams(-2, -2);
-        bottomLp.topMargin = dp(14);
-        content.addView(bottomLayout, bottomLp);
+        TextView tag = new TextView(this);
+        tag.setText("FOCUS TODAY\nA BETTER TOMORROW");
+        tag.setTextColor(Color.argb(107, 255, 255, 255));
+        tag.setTextSize(11);
+        tag.setTypeface(archivoBold);
+        tag.setLetterSpacing(0.3f);
+        tag.setGravity(Gravity.CENTER);
+        tag.setLineSpacing(dp(4), 1f);
+        LinearLayout.LayoutParams tagLp = new LinearLayout.LayoutParams(-2, -2);
+        tagLp.topMargin = dp(24);
+        content.addView(tag, tagLp);
 
         scroll.addView(content, new FrameLayout.LayoutParams(-1, -1));
         root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
-
-        // Top Right Close (X) Button
-        FrameLayout closeBtn = new FrameLayout(this);
-        GradientDrawable closeBg = new GradientDrawable();
-        closeBg.setShape(GradientDrawable.OVAL);
-        closeBg.setColor(Color.argb(45, 255, 255, 255));
-        closeBg.setStroke(dp(1), Color.argb(40, 255, 255, 255));
-        closeBtn.setBackground(closeBg);
-
-        ImageView closeIcon = new ImageView(this);
-        closeIcon.setImageResource(R.drawable.ic_close_white);
-        FrameLayout.LayoutParams ciLp = new FrameLayout.LayoutParams(dp(18), dp(18));
-        ciLp.gravity = Gravity.CENTER;
-        closeBtn.addView(closeIcon, ciLp);
-
-        FrameLayout.LayoutParams closeLp = new FrameLayout.LayoutParams(dp(36), dp(36));
-        closeLp.gravity = Gravity.TOP | Gravity.RIGHT;
-        closeLp.topMargin = dp(22);
-        closeLp.rightMargin = dp(20);
-        root.addView(closeBtn, closeLp);
-
-        closeBtn.setOnClickListener(v -> onStopAlertClicked());
-
         setContentView(root);
     }
 

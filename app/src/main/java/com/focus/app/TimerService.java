@@ -607,6 +607,13 @@ public class TimerService extends Service {
         // Interactive full-screen intent over lockscreen
         Intent alertIntent = new Intent(this, SessionAlertActivity.class);
         alertIntent.putExtra("ended_phase", endedPhase);
+        // Small info chips on the alert screen: ended session length and its place in the cycle
+        alertIntent.putExtra("ended_seconds", sessionDuration() / 1000);
+        if (endedPhase == 0 && prefs != null) {
+            int cycleLen = Math.max(1, prefs.getInt("long_after", 4));
+            alertIntent.putExtra("cycle_len", cycleLen);
+            alertIntent.putExtra("cycle_pos", (prefs.getInt("completed_sessions", 0) % cycleLen) + 1);
+        }
         alertIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent fullScreenPending = PendingIntent.getActivity(this, 100, alertIntent, piFlags);
 
